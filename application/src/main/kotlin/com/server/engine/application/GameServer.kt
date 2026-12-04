@@ -14,7 +14,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.startKoin
-import java.util.logging.Logger
 
 /** The whole server, from startup to shutdown. There is one per process. */
 class GameServer {
@@ -67,9 +66,10 @@ class GameServer {
             }
             withTimeoutOrNull(GAME_TIMEOUT_MILLIS) { work.await() } != null
         }
-        if (!finished) log.severe("The game thread did not finish within $GAME_TIMEOUT_MILLIS ms")
+        // Printed: the logging system tears itself down in a shutdown hook of its own, alongside ours.
+        if (!finished) System.err.println("The game thread did not finish within $GAME_TIMEOUT_MILLIS ms")
         network.shutdown(STOP_TIMEOUT_MILLIS)
-        if (!GameDispatcher.shutdown(STOP_TIMEOUT_MILLIS)) log.severe("The game thread did not stop")
+        if (!GameDispatcher.shutdown(STOP_TIMEOUT_MILLIS)) System.err.println("The game thread did not stop")
         println("Server stopped.")
     }
 
@@ -79,7 +79,6 @@ class GameServer {
     private companion object {
         const val GAME_TIMEOUT_MILLIS = 10_000L
         const val STOP_TIMEOUT_MILLIS = 5_000L
-        val log: Logger = Logger.getLogger(GameServer::class.java.name)
     }
 
 }
