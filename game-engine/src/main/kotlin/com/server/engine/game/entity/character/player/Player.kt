@@ -7,6 +7,7 @@ import com.server.engine.game.entity.character.components.RankComponent
 import com.server.engine.game.entity.character.components.VirtualMachineLinkComponent
 import com.server.engine.game.entity.character.components.WidgetManagerComponent
 import com.server.engine.game.entity.vms.SystemCall
+import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
 import com.server.engine.game.entity.vms.components.connection.ConnectionComponent
 import com.server.engine.game.entity.vms.events.impl.SystemSoftwareAlert
@@ -103,10 +104,17 @@ class Player(val name: String, val session: NetworkSession) : Character() {
                 it.stopRemoteMonitorJobs()
             }
         }
+        // After the monitors, so that nothing is reported to a player who is leaving.
+        controlledVirtualMachines.mapNotNull { world.virtualMachines[it] }.forEach { vm ->
+            guardTick({ "ending the remote sessions of ${vm.address} for player $name" }) { endRemoteSessionsFrom(vm) }
+        }
         online.remove(this)
         session.close()
         log.info("Player $name logged out.")
     }
+
+    /** Logs [vm] out of every machine it is logged into. To be wired to `endRemoteSessions` of the accounts package. */
+    private fun endRemoteSessionsFrom(vm: VirtualMachine) {}
 
     override suspend fun onTick() {
         session.sendMessage(PlayerStatisticsMessage(this))
