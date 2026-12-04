@@ -1,31 +1,26 @@
 package com.server.engine.packets
 
-import com.server.engine.network.channel.packets.PacketEncoder
 import com.server.engine.network.channel.login.LoginResponse
+import com.server.engine.network.channel.packets.PacketEncoders
 import com.server.engine.packets.outgoing.*
-import org.koin.core.module.Module
 import org.koin.dsl.module
 
 val outgoingPacketModule = module {
-    MessageEncoder(LoginResponse)
-    MessageEncoder(VirtualInformationMessage)
-    MessageEncoder(PlayerStatisticsMessage)
-    MessageEncoder(VirtualProcessUpdateMessage)
-    MessageEncoder(VirtualSoftwareUpdateMessage)
-    MessageEncoder(VirtualMachineUpdateMessage)
-    MessageEncoder(VirtualEventMessage)
-    MessageEncoder(VirtualLogUpdateMessage)
-    MessageEncoder(VirtualProcessCreateMessage)
-    MessageEncoder(NpcPageMessage)
-    MessageEncoder(SystemAccountUpdateMessage)
-    MessageEncoder(ParameterMessage)
+    single { outgoingEncoders() }
 }
 
-inline fun <reified M : Any> Module.MessageEncoder(encoder: PacketEncoder<M>) {
-    scope<M> {
-        scoped { encoder }
-        factory { (msg: M) ->
-            encoder.encode(msg)
-        }
-    }
+private fun outgoingEncoders() = PacketEncoders().apply {
+    register(LoginResponse)
+    register(VirtualInformationMessage)
+    register(PlayerStatisticsMessage) { true }
+    // The last update of a process is the one that removes it from the client's list.
+    register(VirtualProcessUpdateMessage) { with(it.process) { !immediate && !isKilled && !(isComplete && shouldComplete) } }
+    register(VirtualSoftwareUpdateMessage)
+    register(VirtualMachineUpdateMessage)
+    register(VirtualEventMessage)
+    register(VirtualLogUpdateMessage) { true }
+    register(VirtualProcessCreateMessage)
+    register(NpcPageMessage)
+    register(SystemAccountUpdateMessage)
+    register(ParameterMessage)
 }

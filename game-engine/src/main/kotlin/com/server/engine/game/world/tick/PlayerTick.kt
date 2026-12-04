@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.onEach
 
 class PlayerTick {
 
-    private val subscriptions = mutableListOf<Job>()
-
     val tick = flow {
         while(true) {
             emit(Unit)
@@ -19,27 +17,12 @@ class PlayerTick {
         }
     }
 
-    fun subscribe(sub: TickSubscription) : Job {
-        val job = tick.onEach {
-            guardTick({ "subscription ${sub::class.simpleName}" }) { sub.onTick() }
-        }.launchIn(GameDispatcher)
-        subscriptions.add(job)
-        return job
-    }
-
     fun subscribePlayer(player: Player) : Subscription<Player> {
         val job = tick.onEach {
-            guardTick({ "player ${player.name}" }) {
-                if(player.session.isActive) {
-                    player.onTick()
-                } else {
-                    player.logout()
-                }
-            }
+            guardTick({ "player ${player.name}" }) { player.onTick() }
         }.launchIn(GameDispatcher)
         val subscription = Subscription(player, job)
         player.subscription = subscription
-        subscriptions.add(subscription)
         return subscription
     }
 

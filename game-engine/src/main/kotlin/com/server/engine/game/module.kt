@@ -21,12 +21,13 @@ import com.server.engine.game.entity.vms.software.component.VersionedComponent
 import com.server.engine.game.entity.vms.software.component.VisibleComponent
 import com.server.engine.game.world.GameWorld
 import com.server.engine.game.world.InternetProtocolManager
+import com.server.engine.game.world.OnlinePlayers
 import com.server.engine.game.world.tick.NpcTick
 import com.server.engine.game.world.tick.PlayerTick
 import com.server.engine.game.world.tick.VirtualMachineTick
-import com.server.engine.game.world.tick.events.LoginSubscription
 import com.server.engine.game.world.tick.events.WorldTickSubscription
 import com.server.engine.network.channel.login.NetworkLoginHandler
+import com.server.engine.packets.login.LoginAuthenticator
 import com.server.engine.packets.login.LoginHandler
 import org.koin.core.qualifier.named
 import org.koin.dsl.bind
@@ -39,11 +40,9 @@ val etcModule = module {
     single { NpcTick() }
     single { WorldTickSubscription() }
     single { GameWorld() }
+    single { OnlinePlayers() }
+    single { LoginAuthenticator() }
     single { LoginHandler() } bind NetworkLoginHandler::class
-}
-
-val subscriptionModule = module {
-    single { LoginSubscription() }
 }
 
 val softCompsModule = module {

@@ -7,8 +7,12 @@ import io.netty.handler.codec.MessageToByteEncoder
 
 class PacketHeaderEncoder : MessageToByteEncoder<Packet>() {
     override fun encode(ctx: ChannelHandlerContext, msg: Packet, out: ByteBuf) {
-        out.writeInt(msg.content.readableBytes() + 2)
-        out.writeShort(msg.opcode)
-        out.writeBytes(msg.content)
+        try {
+            out.writeInt(msg.content.readableBytes() + 2)
+            out.writeShort(msg.opcode)
+            out.writeBytes(msg.content)
+        } finally {
+            msg.content.release()
+        }
     }
 }

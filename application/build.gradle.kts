@@ -15,4 +15,5 @@ dependencies {
     implementation(project(":network-engine"))
     implementation(project(":game-engine"))
     implementation(project(":game-db"))
+    testImplementation(project(":probe"))
 }
