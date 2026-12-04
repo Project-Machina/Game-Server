@@ -14,6 +14,7 @@ import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
 import com.server.engine.game.entity.vms.directInstall
 import com.server.engine.game.entity.vms.software.SoftwareBuilder.Companion.software
 import com.server.engine.game.entity.vms.software.component.VersionedComponent
+import com.server.engine.utilities.ServerPaths
 import com.server.engine.utilities.get
 import com.server.engine.utilities.inject
 import kotlinx.serialization.encodeToString
@@ -30,7 +31,7 @@ import kotlin.io.path.readText
 class GameWorld {
 
     private val format = Json { prettyPrint = true }
-    private val dir = "C:\\Users\\david\\IdeaProjects\\ServerGameEngine\\world\\vms"
+    private val dir: Path get() = ServerPaths.vmsDir
 
     val virtualMachines = mutableMapOf<UUID, VirtualMachine>()
 
@@ -75,12 +76,13 @@ class GameWorld {
         val vm = publicVirtualMachines[address]
         if(vm != null) {
             val json = vm.saveComponents()
-            Files.write(Path.of(dir, "$address.json"), format.encodeToString(json).toByteArray())
+            Files.createDirectories(dir)
+            Files.write(dir.resolve("$address.json"), format.encodeToString(json).toByteArray())
         }
     }
 
     fun loadVirtualMachine(address: String, reload: Boolean = false) {
-        val file = Path.of(dir, "$address.json")
+        val file = dir.resolve("$address.json")
         if(file.exists()) {
             val addr = file.nameWithoutExtension
             val info = file.readText()
@@ -101,8 +103,9 @@ class GameWorld {
     }
 
     fun saveWorld() {
+        Files.createDirectories(dir)
         publicVirtualMachines.forEach { (addr, vm) ->
-            Files.write(Path.of(dir, "$addr.json"), format.encodeToString(vm.saveComponents()).toByteArray())
+            Files.write(dir.resolve("$addr.json"), format.encodeToString(vm.saveComponents()).toByteArray())
         }
     }
 
@@ -186,8 +189,7 @@ class GameWorld {
     }
 
     fun loadWorld() {
-        val dir = Path.of("C:\\Users\\david\\IdeaProjects\\ServerGameEngine\\world\\vms").toFile()
-        val vms = dir.listFiles()
+        val vms = dir.toFile().listFiles()
         if(vms != null && vms.isNotEmpty()) {
             for (vm in vms) {
                 if(vm.extension == "json") {
@@ -204,7 +206,7 @@ class GameWorld {
                 }
             }
         } else {
-            println("No World data found.")
+            println("No World data found in $dir.")
         }
     }
 

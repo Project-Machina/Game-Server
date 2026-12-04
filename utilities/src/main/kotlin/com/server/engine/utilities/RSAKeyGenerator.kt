@@ -17,11 +17,11 @@ object RSAKeyGenerator {
         val privateKey = pair.private
 
         writeToFile(
-            Path.of("C:\\Users\\david\\IdeaProjects\\ServerGameEngine\\keys\\public.txt"),
+            ServerPaths.keysDir.resolve("public.txt"),
             Base64.getEncoder().encodeToString(publicKey.encoded)
         )
         writeToFile(
-            Path.of("C:\\Users\\david\\IdeaProjects\\ServerGameEngine\\keys\\private.txt"),
+            ServerPaths.keysDir.resolve("private.txt"),
             Base64.getEncoder().encodeToString(privateKey.encoded)
         )
     }

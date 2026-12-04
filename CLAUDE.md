@@ -36,7 +36,7 @@ Authoritative server for Project Machina, a hacking-sim game. Players own **virt
 - Matching client code: `Game-Client/javafx/src/main/kotlin/com/client/packets/`.
 
 ## Known gotchas
-- Hard-coded paths: `GameWorld` saves/loads VMs under `C:\Users\david\IdeaProjects\ServerGameEngine\world\vms`, and `RSAKeyGenerator` writes to `...\ServerGameEngine\keys`. These do not match this clone's location. Make them configurable rather than adding more absolute paths. `keys/` and `world/` are gitignored and must never be committed.
+- On-disk data paths come from `ServerPaths` (`utilities`). The data dir is the `-Dmachina.data.dir` system property, else the `MACHINA_DATA_DIR` env var, else the working directory. Under it, VM saves go to `world/vms/`, keys to `keys/` and assets to `world/assets/`. `./gradlew :application:run` runs from the repo root. Never hard-code absolute paths; add new locations to `ServerPaths`. `keys/` and `world/` are gitignored and must never be committed.
 - Login is a dev stub: only the username `javatar` is accepted, and the account locks after 3 failed attempts. The `spawn`/`echo` commands are whitelisted to `javatar` in `VmCommandHandler`.
 - `game-engine` uses Netty 4.1.85 while `network-engine` uses 4.1.72.
 - Default branch is `master`.
