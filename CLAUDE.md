@@ -12,6 +12,7 @@ Authoritative server for Project Machina, a hacking-sim game. Players own **virt
 - `network-engine`: Netty server, frame decoding (4-byte length prefix, 1 MiB max), `Packet`, `PacketHandler`, `NetworkSession`, login handshake (`NetworkLoginHandler`).
 - `game-engine`: all game logic plus the game packet handlers/encoders (`com.server.engine.packets`).
 - `utilities`: ByteBuf/JSON/Koin extensions, password and RSA key generators, dispatchers.
+- `probe`: scripted client for the wire protocol (`probe/.../Probe.kt` lists the script actions).
 - `game-db`: placeholder with no sources yet. Login has a `TODO` for DB validation.
 
 ## Commands
@@ -20,6 +21,7 @@ Authoritative server for Project Machina, a hacking-sim game. Players own **virt
 ./gradlew test                  # JUnit 5
 ./gradlew :game-engine:test --tests '*VmCommandTest*'
 ./gradlew :application:run      # start the server on 43595
+./gradlew -q :probe:run --args="127.0.0.1 43595 script.probe"  # drive a running server
 ```
 
 ## Tests and workflow
@@ -31,6 +33,7 @@ Authoritative server for Project Machina, a hacking-sim game. Players own **virt
 - **VM commands:** the client sends a command line (incoming opcode 2, `VmCommandHandler`). It is emitted as a `SystemCall` and dispatched by `CommandManager`, which maps names (`connect`, `bf`, `install`, `hide`, `seek`, `upload`, `download`, `elog`, `rmlg`, `hidelg`, `lgcls`, `login`, `logout`, `fproc`, `killproc`, `pproc`, `spawn`, `echo`) to `VmCommand` implementations in `vms/commands/impl`. To add a command, implement `VmCommand` (args via the `ArgParser`), register it in `CommandManager.commands`, and return a `VirtualProcess` (or `VirtualProcess.NO_PROCESS` for instant ones). Long-running effects live in an `OnFinishProcessComponent` under `vms/processes/components`, registered in `processCompsModule`.
 - `CommandManager` checks RAM and thread cost against the target's `MotherboardComponent` before queuing a process.
 - **Events to the client:** VMs emit `SystemOutput` events (`vms/events/impl`), which become outgoing packets.
+- **Threading:** all game state belongs to the `machina-game` thread (`GameDispatcher`). Netty threads only decode and hand off.
 - **Ticking:** `PlayerTick`, `VirtualMachineTick` and `NpcTick` are subscription-based (`world/tick`). Login goes through `LoginSubscription.loginQueue`.
 - **World:** `GameWorld` holds public VMs by IP and domain (`InternetProtocolManager`). `loadTestWorld()` seeds a player VM (`74.97.118.97`) and an NPC whois VM (`1.1.1.1`).
 
@@ -42,5 +45,5 @@ Authoritative server for Project Machina, a hacking-sim game. Players own **virt
 ## Known gotchas
 - On-disk data paths come from `ServerPaths` (`utilities`). The data dir is the `-Dmachina.data.dir` system property, else the `MACHINA_DATA_DIR` env var, else the working directory. Under it, VM saves go to `world/vms/`, keys to `keys/` and assets to `world/assets/`. `./gradlew :application:run` runs from the repo root. Never hard-code absolute paths; add new locations to `ServerPaths`. `keys/` and `world/` are gitignored and must never be committed.
 - Login is a dev stub: only the username `javatar` is accepted, and the account locks after 3 failed attempts. The `spawn`/`echo` commands are whitelisted to `javatar` in `VmCommandHandler`.
-- `game-engine` uses Netty 4.1.85 while `network-engine` uses 4.1.72.
+- The Netty version is `nettyVersion` in `gradle.properties`; depend on the specific `netty-*` modules, not `netty-all`.
 - Default branch is `master`.
