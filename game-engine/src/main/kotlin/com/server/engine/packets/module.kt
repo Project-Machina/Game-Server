@@ -13,8 +13,10 @@ private fun outgoingEncoders() = PacketEncoders().apply {
     register(LoginResponse)
     register(VirtualInformationMessage)
     register(PlayerStatisticsMessage) { true }
-    // The last update of a process is the one that removes it from the client's list.
-    register(VirtualProcessUpdateMessage) { with(it.process) { !immediate && !isKilled && !(isComplete && shouldComplete) } }
+    // Only a progress report is sure to be followed by another. A pause, completion or removal may be sent once.
+    register(VirtualProcessUpdateMessage) {
+        with(it.process) { !immediate && !isIndeterminate && !isPaused && !isComplete && !isKilled }
+    }
     register(VirtualSoftwareUpdateMessage)
     register(VirtualMachineUpdateMessage)
     register(VirtualEventMessage)
