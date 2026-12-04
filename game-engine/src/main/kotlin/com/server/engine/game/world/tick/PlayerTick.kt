@@ -20,17 +20,21 @@ class PlayerTick {
     }
 
     fun subscribe(sub: TickSubscription) : Job {
-        val job = tick.onEach { sub.onTick() }.launchIn(GameDispatcher)
+        val job = tick.onEach {
+            guardTick({ "subscription ${sub::class.simpleName}" }) { sub.onTick() }
+        }.launchIn(GameDispatcher)
         subscriptions.add(job)
         return job
     }
 
     fun subscribePlayer(player: Player) : Subscription<Player> {
         val job = tick.onEach {
-            if(player.session.isActive) {
-                player.onTick()
-            } else {
-                player.logout()
+            guardTick({ "player ${player.name}" }) {
+                if(player.session.isActive) {
+                    player.onTick()
+                } else {
+                    player.logout()
+                }
             }
         }.launchIn(GameDispatcher)
         val subscription = Subscription(player, job)

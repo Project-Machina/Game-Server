@@ -19,7 +19,9 @@ class VirtualMachineTick {
     }
 
     fun subscribe(sub: TickSubscription) : Job {
-        val job = tick.onEach { sub.onTick() }.launchIn(GameDispatcher)
+        val job = tick.onEach {
+            guardTick({ "subscription ${sub::class.simpleName}" }) { sub.onTick() }
+        }.launchIn(GameDispatcher)
         subscriptions.add(job)
         return job
     }
