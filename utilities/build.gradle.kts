@@ -1,3 +1,5 @@
+val nettyVersion: String by project
+
 dependencies {
-    implementation("io.netty:netty-buffer:4.1.85.Final")
+    implementation("io.netty:netty-buffer:$nettyVersion")
 }
