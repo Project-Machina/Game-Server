@@ -6,12 +6,15 @@ import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
 import com.server.engine.game.entity.vms.accounts.SystemAccountComponent
 import com.server.engine.game.entity.vms.vlog
+import com.server.engine.game.entity.vms.events.SystemOutput
 import com.server.engine.game.world.GameWorld
+import com.server.engine.game.world.tick.guardTick
 import com.server.engine.utilities.inject
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -20,8 +23,9 @@ import kotlinx.serialization.json.put
 class VirtualMachineLinkComponent(val source: Player) : com.server.engine.game.entity.vms.VMComponent {
 
     private val world: GameWorld by inject()
-    private val monitorJobs = mutableListOf<Job>()
-    val remoteMonitorJobs = mutableListOf<Job>()
+    private var monitorJob: Job? = null
+    private var monitoredVM: VirtualMachine? = null
+    private val remoteMonitorJobs = mutableMapOf<VirtualMachine, Job>()
 
     val linkIP = MutableStateFlow("localhost")
 
@@ -31,14 +35,13 @@ class VirtualMachineLinkComponent(val source: Player) : com.server.engine.game.e
     fun linkTo(address: String) {
         val vm = world.publicVirtualMachines[address]
         if(vm != null && source.controlledVirtualMachines.contains(vm.id)) {
-            if (linkIP.value != address && monitorJobs.isNotEmpty()) {
-                monitorJobs.forEach(Job::cancel)
-            }
             linkIP.value = address
             source.lastControlledMachine = vm.id
-            monitorJobs.add(linkVM.systemOutput
-                .onEach { it.handleEventForPlayer(source, false) }
-                .launchIn(GameDispatcher))
+            if (monitoredVM !== vm || monitorJob?.isActive != true) {
+                stopMonitorJobs()
+                monitoredVM = vm
+                monitorJob = monitor(vm) { it.handleEventForPlayer(source, false) }
+            }
             val accman = linkVM.component<SystemAccountComponent>()
             if (accman.login("link", "root", "")) {
                 linkVM.vlog("link", "logged in as root.")
@@ -46,13 +49,34 @@ class VirtualMachineLinkComponent(val source: Player) : com.server.engine.game.e
         }
     }
 
+    /** Forwards what a remote machine reports as remote. Watching one machine twice has no effect. */
+    fun monitorRemote(vm: VirtualMachine) {
+        if (remoteMonitorJobs[vm]?.isActive == true) return
+        remoteMonitorJobs[vm] = monitor(vm) {
+            if (it.isRemote) {
+                it.handleEventForPlayer(source, true)
+            }
+        }
+    }
+
     fun stopMonitorJobs() {
-        monitorJobs.forEach(Job::cancel)
+        monitorJob?.cancel()
+        monitorJob = null
+        monitoredVM = null
     }
 
     fun stopRemoteMonitorJobs() {
-        remoteMonitorJobs.forEach(Job::cancel)
+        remoteMonitorJobs.values.forEach(Job::cancel)
+        remoteMonitorJobs.clear()
     }
+
+    /** Subscribed before this returns. An event that cannot be delivered does not end the monitor. */
+    private fun monitor(vm: VirtualMachine, deliver: suspend (SystemOutput<*>) -> Unit): Job =
+        GameDispatcher.launch(start = CoroutineStart.UNDISPATCHED) {
+            vm.systemOutput.collect { event ->
+                guardTick({ "${event::class.simpleName} for player ${source.name}" }) { deliver(event) }
+            }
+        }
 
     override fun save(): JsonObject {
         return buildJsonObject {
