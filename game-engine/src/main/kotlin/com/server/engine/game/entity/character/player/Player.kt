@@ -9,6 +9,7 @@ import com.server.engine.game.entity.character.components.WidgetManagerComponent
 import com.server.engine.game.entity.vms.SystemCall
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
+import com.server.engine.game.entity.vms.accounts.endRemoteSessions
 import com.server.engine.game.entity.vms.components.connection.ConnectionComponent
 import com.server.engine.game.entity.vms.events.impl.SystemSoftwareAlert
 import com.server.engine.game.world.GameWorld
@@ -113,8 +114,10 @@ class Player(val name: String, val session: NetworkSession) : Character() {
         log.info("Player $name logged out.")
     }
 
-    /** Logs [vm] out of every machine it is logged into. To be wired to `endRemoteSessions` of the accounts package. */
-    private fun endRemoteSessionsFrom(vm: VirtualMachine) {}
+    /** Logs [vm] out of every machine it is logged into. */
+    private fun endRemoteSessionsFrom(vm: VirtualMachine) {
+        endRemoteSessions(vm)
+    }
 
     override suspend fun onTick() {
         session.sendMessage(PlayerStatisticsMessage(this))
