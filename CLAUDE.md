@@ -22,6 +22,10 @@ Authoritative server for Project Machina, a hacking-sim game. Players own **virt
 ./gradlew :application:run      # start the server on 43595
 ```
 
+## Tests and workflow
+- Write a test only when it is truly needed: command and process logic, save/load round-trips, or protocol encode/decode with real edge cases. No tests for config plumbing, glue or one-line fixes. Verify those by running the server.
+- Personal project: commit straight to `master`, with no PRs.
+
 ## Architecture
 - **Component/entity model:** `VirtualMachine`, `VirtualSoftware` and `VirtualProcess` are bags of components (`game/components`). Serialisable components have a `ComponentFactory` registered by class simple name in `game/module.kt` (`softCompsModule`, `processCompsModule`, `vmCompsModule`). Save/load resolves factories by that name, so **a new persisted component must be registered there** or loading fails.
 - **VM commands:** the client sends a command line (incoming opcode 2, `VmCommandHandler`). It is emitted as a `SystemCall` and dispatched by `CommandManager`, which maps names (`connect`, `bf`, `install`, `hide`, `seek`, `upload`, `download`, `elog`, `rmlg`, `hidelg`, `lgcls`, `login`, `logout`, `fproc`, `killproc`, `pproc`, `spawn`, `echo`) to `VmCommand` implementations in `vms/commands/impl`. To add a command, implement `VmCommand` (args via the `ArgParser`), register it in `CommandManager.commands`, and return a `VirtualProcess` (or `VirtualProcess.NO_PROCESS` for instant ones). Long-running effects live in an `OnFinishProcessComponent` under `vms/processes/components`, registered in `processCompsModule`.
