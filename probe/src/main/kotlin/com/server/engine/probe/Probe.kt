@@ -5,18 +5,23 @@ import java.io.File
 import java.io.IOException
 import java.net.Socket
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 private const val USAGE = """usage: probe <host> <port> [script-file]   (reads stdin without a file)
 script lines, one action each ('#' starts a comment):
-  login <user> <pass>
+  login <user> <pass>     waits for the server's answer
   cmd [remote] <command line>
   ping [text]
   logout
   close            drop the connection abruptly; the next action reconnects
+  await-close      wait for the server to drop the connection
   raw <hex>        send these bytes as they are, with no framing added
   sleep <ms>"""
+
+private const val ANSWER_TIMEOUT_SECONDS = 5L
 
 private const val LOGIN = 0
 private const val PING = 1
@@ -51,6 +56,9 @@ class Probe(private val host: String, private val port: Int) {
                 val (user, password) = rest.split(' ', limit = 2)
                 log("-> login $user")
                 send(frame(LOGIN, string(user) + string(password)))
+                if (connection?.answered?.await(ANSWER_TIMEOUT_SECONDS, TimeUnit.SECONDS) == false) {
+                    log("!! no answer to login")
+                }
             }
             "cmd" -> {
                 val remote = rest.startsWith("remote ")
@@ -70,6 +78,13 @@ class Probe(private val host: String, private val port: Int) {
                 log("-> close (abrupt)")
                 disconnect(abrupt = true)
             }
+            "await-close" -> {
+                if (connection?.ended?.await(ANSWER_TIMEOUT_SECONDS, TimeUnit.SECONDS) == false) {
+                    log("!! server did not close the connection")
+                } else {
+                    disconnect()
+                }
+            }
             "raw" -> {
                 log("-> raw $rest")
                 send(parseHex(rest))
@@ -85,7 +100,7 @@ class Probe(private val host: String, private val port: Int) {
     }
 
     private fun send(bytes: ByteArray) {
-        val current = connection ?: Connection().also { connection = it }
+        val current = connection?.takeIf { it.ended.count > 0 } ?: Connection().also { connection = it }
         try {
             current.socket.getOutputStream().apply {
                 write(bytes)
@@ -106,6 +121,10 @@ class Probe(private val host: String, private val port: Int) {
         @Volatile
         private var closing = false
 
+        /** Counted down by a login response, or by the end of the connection. */
+        val answered = CountDownLatch(1)
+        val ended = CountDownLatch(1)
+
         private val reader = thread(isDaemon = true) {
             try {
                 val input = DataInputStream(socket.getInputStream())
@@ -115,9 +134,13 @@ class Probe(private val host: String, private val port: Int) {
                     val buffer = ByteBuffer.wrap(body)
                     val opcode = buffer.short.toInt() and 0xFFFF
                     log("<- $opcode ${describe(opcode, buffer.slice())}")
+                    if (opcode == LOGIN) answered.countDown()
                 }
             } catch (e: IOException) {
                 if (!closing) log("!! connection closed by server (${e.javaClass.simpleName})")
+            } finally {
+                answered.countDown()
+                ended.countDown()
             }
         }
 
