@@ -3,12 +3,18 @@ package com.server.engine.game.entity.vms.processes.components.logs
 import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
+import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
+import com.server.engine.game.entity.vms.accounts.RemotePerm
+import com.server.engine.game.entity.vms.accounts.requireRemoteAccess
+import com.server.engine.game.entity.vms.alert
+import com.server.engine.game.entity.vms.canSee
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
 import com.server.engine.game.entity.vms.processes.VirtualProcess
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
 import com.server.engine.game.entity.vms.software.SoftwareBuilder.Companion.software
 import com.server.engine.game.entity.vms.software.VirtualSoftware
+import com.server.engine.game.entity.vms.software.isRunning
 import com.server.engine.game.entity.vms.software.version
 import com.server.engine.game.world.GameWorld.Companion.vmachine
 import com.server.engine.utilities.int
@@ -31,13 +37,23 @@ class HideLogComponent(
     override suspend fun onTick(source: VirtualMachine, process: VirtualProcess) {
         if(hiderSoft === VirtualSoftware.NULL_SOFTWARE || logId == -1 || target == VirtualMachine.NULL_MACHINE)
             return
-        val sourceHDD = source.component<HardDriveComponent>()
-        if(sourceHDD.hasSoftware(hiderSoft.id())) {
-            val targetLogs = target.component<SystemLogsComponent>()
-            if(logId in targetLogs) {
-                targetLogs.hideLog(logId, hiderSoft.version)
-            }
+        if(!requireRemoteAccess(target, source, RemotePerm.SSH, "Hide Log"))
+            return
+        if(!source.component<HardDriveComponent>().hasSoftware(hiderSoft.id()) || !hiderSoft.isRunning()) {
+            source.alert("The hider is no longer running.", "Hide Log")
+            return
         }
+        val targetLogs = if(target.has<SystemLogsComponent>()) target.component<SystemLogsComponent>() else null
+        val log = targetLogs?.systemLogs?.get(logId)
+        if(targetLogs == null || log == null || !source.canSee(log)) {
+            source.alert("Log not found.", "Hide Log")
+            return
+        }
+        if(hiderSoft.version < log.hiddenVersion) {
+            source.alert("Log $logId is already hidden by a newer hider.", "Hide Log")
+            return
+        }
+        targetLogs.hideLog(logId, hiderSoft.version)
     }
 
     override fun save(): JsonObject {

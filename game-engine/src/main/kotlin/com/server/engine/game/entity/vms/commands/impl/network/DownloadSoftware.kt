@@ -3,6 +3,9 @@ package com.server.engine.game.entity.vms.commands.impl.network
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
+import com.server.engine.game.entity.vms.accounts.RemotePerm
+import com.server.engine.game.entity.vms.accounts.requireRemotePerm
+import com.server.engine.game.entity.vms.canSee
 import com.server.engine.game.entity.vms.commands.VmCommand
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.events.impl.SystemAlert
@@ -12,9 +15,6 @@ import com.server.engine.game.entity.vms.processes.VirtualProcess.Companion.NO_P
 import com.server.engine.game.entity.vms.processes.VirtualProcess.Companion.singleton
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
 import com.server.engine.game.entity.vms.processes.components.software.DownloadSoftwareComponent
-import com.server.engine.game.entity.vms.software.canSeek
-import com.server.engine.game.entity.vms.software.isHidden
-import com.server.engine.game.entity.vms.software.version
 import com.xenomachina.argparser.ArgParser
 import com.xenomachina.argparser.default
 
@@ -36,9 +36,12 @@ class DownloadSoftware(
         if (!target.has<HardDriveComponent>()) {
             return NO_PROCESS
         }
+        if (!requireRemotePerm(target, source, RemotePerm.FTP, "Download")) {
+            return NO_PROCESS
+        }
         val sourceHDD = source.component<HardDriveComponent>()
         val targetHDD = target.component<HardDriveComponent>()
-        val softs = targetHDD.getSoftwareByNameAndVersion(softwareName, softwareVersion)
+        val softs = targetHDD.getSoftwareByNameAndVersion(softwareName, softwareVersion).filter { source.canSee(it) }
         if(softs.isEmpty()) {
             source.systemOutput.emit(
                 SystemAlert(
@@ -53,17 +56,6 @@ class DownloadSoftware(
             return NO_PROCESS
         }
         val soft = softs.firstOrNull() ?: return NO_PROCESS
-        val seeker = sourceHDD.getBestRunningSoftware("skr")
-        if (soft.isHidden() && seeker != null && !soft.canSeek(seeker.version)) {
-            source.systemOutput.emit(
-                SystemAlert(
-                    title = "Download",
-                    message = "Software does not exist",
-                    vm = source
-                )
-            )
-            return NO_PROCESS
-        }
         if (!source.hasSpaceFor(soft)) {
             source.systemOutput.emit(SystemAlert(
                 "Not enough available hard drive space",

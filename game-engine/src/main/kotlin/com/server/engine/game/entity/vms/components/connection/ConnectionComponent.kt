@@ -2,9 +2,7 @@ package com.server.engine.game.entity.vms.components.connection
 
 import com.server.engine.game.entity.vms.VMComponent
 import com.server.engine.game.entity.vms.VirtualMachine
-import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
-import com.server.engine.game.entity.vms.accounts.SystemAccountComponent
-import com.server.engine.game.entity.vms.events.impl.SystemRemoteLogoutAlert
+import com.server.engine.game.entity.vms.accounts.endRemoteSessions
 import com.server.engine.game.world.GameWorld
 import com.server.engine.utilities.inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,13 +25,7 @@ class ConnectionComponent(val source: VirtualMachine) : VMComponent {
     fun connect(address: String) : Boolean {
         val isDomain = world.validateDomain(address)
         if(isDomain || world.publicVirtualMachines.containsKey(address)) {
-            remoteVM?.let {
-                val accman = it.component<SystemAccountComponent>()
-                if(accman.isActive(source.address)) {
-                    accman.logout(source.address)
-                    source.systemOutput.tryEmit(SystemRemoteLogoutAlert(source, it))
-                }
-            }
+            endRemoteSessions(source)
             remoteAddress.value = address
             isConnectionByDomain = isDomain
             return true
@@ -42,9 +34,9 @@ class ConnectionComponent(val source: VirtualMachine) : VMComponent {
     }
 
     fun disconnect() {
-        if (remoteAddress.value != "First Whois.com") {
-            remoteAddress.value = "First Whois.com"
-        }
+        endRemoteSessions(source)
+        remoteAddress.value = "First Whois.com"
+        isConnectionByDomain = true
     }
 
     fun isConnectedTo(address: String) : Boolean {

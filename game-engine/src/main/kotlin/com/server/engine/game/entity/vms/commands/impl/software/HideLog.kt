@@ -2,8 +2,11 @@ package com.server.engine.game.entity.vms.commands.impl.software
 
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
-import com.server.engine.game.entity.vms.accounts.SystemAccountComponent
+import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
+import com.server.engine.game.entity.vms.accounts.RemotePerm
+import com.server.engine.game.entity.vms.accounts.requireRemotePerm
 import com.server.engine.game.entity.vms.alert
+import com.server.engine.game.entity.vms.canSee
 import com.server.engine.game.entity.vms.commands.VmCommand
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
@@ -29,35 +32,37 @@ class HideLog(
         .default(0.0)
 
     override suspend fun execute(): VirtualProcess {
-        val taccman = target.component<SystemAccountComponent>()
-        if(isLink || taccman.canEditLogs(source.address)) {
-            val targetLogs = target.component<SystemLogsComponent>()
-            val sourceHDD = source.component<HardDriveComponent>()
-            val hiderSoft = if(hidderVersion == 0.0) {
-                sourceHDD.getBestRunningSoftware("hdr")
-            } else sourceHDD.getBestRunningSoftwareByVersion("hdr", hidderVersion)
-
-            if(hiderSoft == null) {
-                source.alert("No hider software running.")
-                return VirtualProcess.NO_PROCESS
-            }
-            val log = targetLogs.systemLogs[logId]
-
-            if(log == null) {
-                source.alert("Log not found.")
-                return VirtualProcess.NO_PROCESS
-            }
-            val threadCost = 2
-            val pc = VirtualProcess("Hiding Log $logId")
-            pc.singleton<OnFinishProcessComponent>(HideLogComponent(
-                threadCost,
-                hiderSoft = hiderSoft,
-                logId = log.logId,
-                target = target
-            ))
-            return pc
+        if(!requireRemotePerm(target, source, RemotePerm.SSH, "Hide Log")) {
+            return VirtualProcess.NO_PROCESS
         }
+        if(!target.has<SystemLogsComponent>()) {
+            source.alert("Machine does not support logs", "Hide Log")
+            return VirtualProcess.NO_PROCESS
+        }
+        val targetLogs = target.component<SystemLogsComponent>()
+        val sourceHDD = source.component<HardDriveComponent>()
+        val hiderSoft = if(hidderVersion == 0.0) {
+            sourceHDD.getBestRunningSoftware("hdr")
+        } else sourceHDD.getBestRunningSoftwareByVersion("hdr", hidderVersion)
 
-        return VirtualProcess.NO_PROCESS
+        if(hiderSoft == null) {
+            source.alert("No hider software running.")
+            return VirtualProcess.NO_PROCESS
+        }
+        val log = targetLogs.systemLogs[logId]
+
+        if(log == null || !source.canSee(log)) {
+            source.alert("Log not found.")
+            return VirtualProcess.NO_PROCESS
+        }
+        val threadCost = 2
+        val pc = VirtualProcess("Hiding Log $logId")
+        pc.singleton<OnFinishProcessComponent>(HideLogComponent(
+            threadCost,
+            hiderSoft = hiderSoft,
+            logId = log.logId,
+            target = target
+        ))
+        return pc
     }
 }

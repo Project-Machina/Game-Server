@@ -4,9 +4,11 @@ import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.NULL_MACHINE
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
-import com.server.engine.game.entity.vms.components.connection.ConnectionComponent
+import com.server.engine.game.entity.vms.accounts.RemotePerm
+import com.server.engine.game.entity.vms.accounts.requireRemoteAccess
+import com.server.engine.game.entity.vms.alert
+import com.server.engine.game.entity.vms.canSee
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
-import com.server.engine.game.entity.vms.events.impl.SystemAlert
 import com.server.engine.game.entity.vms.events.impl.SystemSoftwareAlert
 import com.server.engine.game.entity.vms.processes.VirtualProcess
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
@@ -14,10 +16,11 @@ import com.server.engine.game.entity.vms.software.SoftwareBuilder.Companion.soft
 import com.server.engine.game.entity.vms.software.VirtualSoftware
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.NULL_SOFTWARE
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.component
+import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.has
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.replace
-import com.server.engine.game.entity.vms.software.component.VersionedComponent
 import com.server.engine.game.entity.vms.software.component.VisibleComponent
 import com.server.engine.game.entity.vms.software.isRunning
+import com.server.engine.game.entity.vms.software.version
 import com.server.engine.game.world.GameWorld.Companion.vmachine
 import com.server.engine.utilities.jobj
 import com.server.engine.utilities.string
@@ -43,31 +46,29 @@ class HideSoftwareComponent(
         if(hiderSoftware == NULL_SOFTWARE || softwareToHide == NULL_SOFTWARE) {
             return
         }
-        if(source !== target) {
-            val sourceConn = source.component<ConnectionComponent>()
-            if(!sourceConn.isConnectedTo(target.address)) {
-                source.systemOutput.emit(SystemAlert(
-                    "Connection lost... please reestablish",
-                    source,
-                    "Hide",
-                ))
-                return
-            }
+        if(!requireRemoteAccess(target, source, RemotePerm.SSH, "Hide")) {
+            return
         }
-        val sourceHDD = source.component<HardDriveComponent>()
+        if(!source.component<HardDriveComponent>().hasSoftware(hiderSoftware.id()) || !hiderSoftware.isRunning()) {
+            source.alert("The hider is no longer running.", "Hide")
+            return
+        }
         val targetHDD = target.component<HardDriveComponent>()
-        val hasSoftware = targetHDD.hasSoftware(softwareToHide.id())
-        if (hasSoftware && sourceHDD.hasSoftware(hiderSoftware.id()) && !softwareToHide.isRunning()) {
-            softwareToHide.replace(VisibleComponent()) {
-                hiddenVersion = hiderSoftware.component<VersionedComponent>().version
-            }
-            target.systemOutput.emit(
-                SystemSoftwareAlert(
-                    target,
-                    targetHDD
-                )
-            )
+        if(!targetHDD.hasSoftware(softwareToHide.id()) || !source.canSee(softwareToHide)) {
+            source.alert("Unable to hide/find software.", "Hide")
+            return
         }
+        if(softwareToHide.isRunning()) {
+            source.alert("${softwareToHide.fullName} is running and cannot be hidden.", "Hide")
+            return
+        }
+        val hiddenBy = if(softwareToHide.has<VisibleComponent>()) softwareToHide.component<VisibleComponent>().hiddenVersion else 0.0
+        if(hiderSoftware.version < hiddenBy) {
+            source.alert("${softwareToHide.fullName} is already hidden by a newer hider.", "Hide")
+            return
+        }
+        softwareToHide.replace(VisibleComponent(hiderSoftware.version))
+        target.systemOutput.emit(SystemSoftwareAlert(target, targetHDD))
     }
 
     override fun save(): JsonObject {

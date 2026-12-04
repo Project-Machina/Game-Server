@@ -4,8 +4,11 @@ import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
+import com.server.engine.game.entity.vms.accounts.RemotePerm
+import com.server.engine.game.entity.vms.accounts.requireRemoteAccess
 import com.server.engine.game.entity.vms.addSoftware
-import com.server.engine.game.entity.vms.components.connection.ConnectionComponent
+import com.server.engine.game.entity.vms.alert
+import com.server.engine.game.entity.vms.canSee
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.events.impl.SystemAlert
 import com.server.engine.game.entity.vms.hasSpaceFor
@@ -37,7 +40,11 @@ class DownloadSoftwareComponent(
         }
         val sourceHDD = source.component<HardDriveComponent>()
         val targetHDD = target.component<HardDriveComponent>()
-        if(!targetHDD.hasSoftware(software.id())) {
+        if (!requireRemoteAccess(target, source, RemotePerm.FTP, "Download")) {
+            return
+        }
+        if (!targetHDD.hasSoftware(software.id()) || !source.canSee(software)) {
+            source.alert("Software does not exist", "Download")
             return
         }
         //Consider allowing override for feature of viruses
@@ -54,15 +61,6 @@ class DownloadSoftwareComponent(
             )
             return
         }
-        val sourceConn = source.component<ConnectionComponent>()
-        if(!sourceConn.isConnectedTo(target.address)) {
-            source.systemOutput.emit(SystemAlert(
-                "Connection lost... please reestablish",
-                source,
-                "Download",
-            ))
-            return
-        }
         if(!source.addSoftware(software.copy())) {
             source.systemOutput.emit(SystemAlert(
                 "Not enough hard drive space",
@@ -71,7 +69,7 @@ class DownloadSoftwareComponent(
             ))
             return
         }
-        source.vlog("localhost", "Downloaded ${software.fullName} from ${target.addSoftware()}")
+        source.vlog("localhost", "Downloaded ${software.fullName} from ${target.address}")
         target.vlog(source.address, "Downloaded ${software.fullName}")
     }
 

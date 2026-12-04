@@ -4,9 +4,12 @@ import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
+import com.server.engine.game.entity.vms.accounts.RemotePerm
+import com.server.engine.game.entity.vms.accounts.requireRemoteAccess
 import com.server.engine.game.entity.vms.addSoftware
+import com.server.engine.game.entity.vms.alert
+import com.server.engine.game.entity.vms.canSee
 import com.server.engine.game.entity.vms.commands.impl.network.UploadSoftware
-import com.server.engine.game.entity.vms.components.connection.ConnectionComponent
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.events.impl.SystemAlert
 import com.server.engine.game.entity.vms.hasSpaceFor
@@ -40,8 +43,11 @@ class UploadSoftwareComponent(
         }
         val sourceHDD = source.component<HardDriveComponent>()
         val targetHDD = target.component<HardDriveComponent>()
-        if (!sourceHDD.hasSoftware(software.id())) {
-            println("[Upload]: software does not exist on source vm.")
+        if (!requireRemoteAccess(target, source, RemotePerm.FTP, "Upload")) {
+            return
+        }
+        if (!sourceHDD.hasSoftware(software.id()) || !source.canSee(software)) {
+            source.alert("Software does not exist", "Upload")
             return
         }
         //Consider allowing override for feature of viruses
@@ -59,17 +65,6 @@ class UploadSoftwareComponent(
             )
             return
         }
-        val sourceConn = source.component<ConnectionComponent>()
-        if (!sourceConn.isConnectedTo(target.address)) {
-            source.systemOutput.emit(
-                SystemAlert(
-                    "Connection lost... please reestablish",
-                    source,
-                    "Download",
-                )
-            )
-            return
-        }
         if (!target.addSoftware(software.copy())) {
             source.systemOutput.emit(
                 SystemAlert(
@@ -80,7 +75,7 @@ class UploadSoftwareComponent(
             )
             return
         }
-        source.vlog("localhost", "Uploaded ${software.fullName} from ${target.addSoftware()}")
+        source.vlog("localhost", "Uploaded ${software.fullName} to ${target.address}")
         target.vlog(source.address, "Uploaded ${software.fullName}")
     }
 

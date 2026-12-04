@@ -3,17 +3,20 @@ package com.server.engine.game.entity.vms.processes.components.software
 import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
-import com.server.engine.game.entity.vms.components.connection.ConnectionComponent
+import com.server.engine.game.entity.vms.accounts.RemotePerm
+import com.server.engine.game.entity.vms.accounts.requireRemoteAccess
+import com.server.engine.game.entity.vms.alert
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
-import com.server.engine.game.entity.vms.events.impl.SystemAlert
 import com.server.engine.game.entity.vms.events.impl.SystemSoftwareAlert
 import com.server.engine.game.entity.vms.processes.VirtualProcess
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
 import com.server.engine.game.entity.vms.software.SoftwareBuilder
 import com.server.engine.game.entity.vms.software.VirtualSoftware
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.replace
+import com.server.engine.game.entity.vms.software.canSeek
 import com.server.engine.game.entity.vms.software.component.VisibleComponent
 import com.server.engine.game.entity.vms.software.isRunning
+import com.server.engine.game.entity.vms.software.version
 import com.server.engine.game.world.GameWorld
 import com.server.engine.utilities.jobj
 import com.server.engine.utilities.string
@@ -33,31 +36,24 @@ class SeekSoftwareComponent(
     override var runningTime: Long = 3000
 
     override suspend fun onTick(source: VirtualMachine, process: VirtualProcess) {
-        if (target !== source) {
-            val sourceConn = source.component<ConnectionComponent>()
-            if (!sourceConn.isConnectedTo(target.address)) {
-                source.systemOutput.emit(
-                    SystemAlert(
-                        "Connection lost... please reestablish",
-                        source,
-                        "Software Seek",
-                    )
-                )
-                return
-            }
+        if (!requireRemoteAccess(target, source, RemotePerm.SSH, "Software Seek")) {
+            return
         }
-        val sourceHDD = source.component<HardDriveComponent>()
+        if (!source.component<HardDriveComponent>().hasSoftware(seekerSoftware.id()) || !seekerSoftware.isRunning()) {
+            source.alert("The seeker is no longer running.", "Software Seek")
+            return
+        }
         val targetHDD = target.component<HardDriveComponent>()
-        val hasSoftware = targetHDD.hasSoftware(softwareToSeek.id())
-        if (hasSoftware && sourceHDD.hasSoftware(seekerSoftware.id()) && !softwareToSeek.isRunning()) {
-            softwareToSeek.replace(VisibleComponent())
-            target.systemOutput.emit(
-                SystemSoftwareAlert(
-                    target,
-                    targetHDD
-                )
-            )
+        if (!targetHDD.hasSoftware(softwareToSeek.id()) || !softwareToSeek.canSeek(seekerSoftware.version)) {
+            source.alert("Unable to seek/find software.", "Software Seek")
+            return
         }
+        if (softwareToSeek.isRunning()) {
+            source.alert("${softwareToSeek.fullName} is running and cannot be revealed.", "Software Seek")
+            return
+        }
+        softwareToSeek.replace(VisibleComponent())
+        target.systemOutput.emit(SystemSoftwareAlert(target, targetHDD))
     }
 
     override fun save(): JsonObject {

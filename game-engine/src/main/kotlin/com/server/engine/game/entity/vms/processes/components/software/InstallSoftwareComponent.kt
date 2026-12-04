@@ -5,7 +5,10 @@ import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.NULL_MACHINE
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
+import com.server.engine.game.entity.vms.accounts.RemotePerm
+import com.server.engine.game.entity.vms.accounts.requireRemoteAccess
 import com.server.engine.game.entity.vms.alert
+import com.server.engine.game.entity.vms.canSee
 import com.server.engine.game.entity.vms.components.connection.ConnectionComponent
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.components.motherboard.MotherboardComponent
@@ -38,21 +41,15 @@ class InstallSoftwareComponent(
 ) : OnFinishProcessComponent {
 
     override suspend fun onTick(source: VirtualMachine, process: VirtualProcess) {
-        if (target !== source) {
-            val sourceConn = source.component<ConnectionComponent>()
-            if(!sourceConn.isConnectedTo(target.address)) {
-                source.systemOutput.emit(SystemAlert(
-                    "Connection lost... please reestablish",
-                    source,
-                    "Software Install",
-                ))
-                return
-            }
+        if (!requireRemoteAccess(target, source, RemotePerm.SSH, "Software Install")) {
+            return
         }
 
         val hdd: HardDriveComponent = target.component()
-        if (!hdd.hasSoftware(software.id()))
+        if (!hdd.hasSoftware(software.id()) || !source.canSee(software)) {
+            source.alert("Software does not exist", "Software Install")
             return
+        }
         if (software.isRunning()) {
             source.alert("${software.fullName} is already running.", "Software Install")
             return
