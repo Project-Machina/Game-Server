@@ -36,18 +36,13 @@ class RemoteLogin(
             source.alert("Address doest not exist", "Login")
             return VirtualProcess.NO_PROCESS
         }
-        //TODO add this back when domain protection is written
-        /*if(con.remoteAddress.value != addr) {
-            source.alert("Please connect to the target before logging in.", "Login")
-            return VirtualProcess.NO_PROCESS
-        }*/
-        if(source.address == address) {
+        if(source.address == addr) {
             source.alert("Can't change accounts on linked machine.")
             return VirtualProcess.NO_PROCESS
         }
-        val target = con.remoteVM
+        val target = if(con.isConnectedTo(addr)) con.remoteVM else null
         if(target == null) {
-            source.alert("Not connected to a IP.")
+            source.alert("Please connect to the target before logging in.", "Login")
             return VirtualProcess.NO_PROCESS
         }
         val taccman = target.component<SystemAccountComponent>()
@@ -61,7 +56,8 @@ class RemoteLogin(
             source.systemOutput.emit(SystemRemoteLoginAlert(source, target))
             return VirtualProcess.NO_PROCESS
         }
-        source.alert("Access Denied", "Login", AlertType.ACCESS_DENIED)
+        val refusal = if(taccman.isLockedOut(source.address)) "Too many failed logins. Try again later." else "Access Denied"
+        source.alert(refusal, "Login", AlertType.ACCESS_DENIED)
         return VirtualProcess.NO_PROCESS
     }
 

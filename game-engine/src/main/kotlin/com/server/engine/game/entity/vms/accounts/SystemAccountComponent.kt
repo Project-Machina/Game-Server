@@ -5,6 +5,7 @@ import com.server.engine.game.entity.vms.VMComponent
 import com.server.engine.utilities.boolean
 import com.server.engine.utilities.generatePassword
 import com.server.engine.utilities.string
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.*
 
 class SystemAccountComponent : VMComponent {
@@ -15,19 +16,36 @@ class SystemAccountComponent : VMComponent {
 
     val activeAccounts = mutableMapOf<String, SystemAccount>()
 
+    private class FailedLogins(var count: Int = 0, var lastAt: Long = 0)
+
+    private val failedLogins = mutableMapOf<String, FailedLogins>()
+
     fun login(source: String, user: String = "", password: String = ""): Boolean {
         if (source == "link") {
             val root = accounts["root"]!!
             activeAccounts[source] = root
             return true
-        } else if (accounts.containsKey(user)) {
-            val account = accounts[user]!!
-            if (account.password == password) {
-                activeAccounts[source] = account
-                return true
-            }
         }
+        if (isLockedOut(source)) {
+            return false
+        }
+        val account = accounts[user]
+        if (account != null && account.password == password) {
+            // The count stays: otherwise any account the attacker owns would reset it between guesses.
+            activeAccounts[source] = account
+            return true
+        }
+        val failures = failedLogins.getOrPut(source) { FailedLogins() }
+        failures.count++
+        failures.lastAt = System.nanoTime()
         return false
+    }
+
+    /** True while [source] has used up its guesses; even the right password is refused then. */
+    fun isLockedOut(source: String): Boolean {
+        val now = System.nanoTime()
+        failedLogins.values.removeIf { now - it.lastAt >= LOGIN_COOLDOWN_NANOS }
+        return (failedLogins[source]?.count ?: 0) >= MAX_FAILED_LOGINS
     }
 
     fun logout(source: String): Boolean {
@@ -78,7 +96,7 @@ class SystemAccountComponent : VMComponent {
     }
 
     fun canEditLogs(source: String) : Boolean {
-        return !isGuest(source)
+        return isSSH(source) || isRoot(source)
     }
 
     override fun save(): JsonObject {
@@ -125,6 +143,10 @@ class SystemAccountComponent : VMComponent {
     }
 
     companion object : ComponentFactory<SystemAccountComponent> {
+        const val MAX_FAILED_LOGINS = 5
+        private const val LOGIN_COOLDOWN_SECONDS = 60L
+        private val LOGIN_COOLDOWN_NANOS = TimeUnit.SECONDS.toNanos(LOGIN_COOLDOWN_SECONDS)
+
         override fun create(): SystemAccountComponent {
             return SystemAccountComponent()
         }

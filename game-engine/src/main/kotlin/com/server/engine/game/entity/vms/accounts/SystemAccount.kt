@@ -32,11 +32,7 @@ class SystemAccount(
     }
 
     fun hasPerms(vararg perms: String): Boolean {
-        for (perm in perms) {
-            if (!permissions.containsKey(perm))
-                return false
-        }
-        return true
+        return perms.all { hasPerm(it) }
     }
 
     fun isRoot() = hasPerms("ftp", "ssh", "accman", "guest")
