@@ -41,6 +41,7 @@ Authoritative server for Project Machina, a hacking-sim game. Players own **virt
 - Incoming (client → server): 0 login (`LoginHandler`), 1 ping, 2 VM command (string + `remote` bool), 3 logout, 4 widget update.
 - Outgoing opcodes are in `packets/outgoing/PacketOpcodes.kt` (1 `VIRTUAL_INFO` … 11 `PARAMETER_MESSAGE`). Every encoder must also be registered in `outgoingPacketModule` (`packets/module.kt`) with `register(...)`.
 - Login is answered with opcode 0 and one byte, the `LoginResponse` ordinal; anything but ACCEPTED is followed by a close. Clients must not send other packets before that answer. Strings are CP1252.
+- **Dead connections:** neither client sends keepalives, so read silence (60 s) closes only a connection that is not logged in. A logged-in one is never closed for silence; it goes when its channel stays unwritable for 60 s, on a write error or when TCP keepalive gives up. Both durations are constants in `NetworkChannelInitializer`. A client that pings regularly would allow a read timeout for logged-in sessions too.
 - **Sessions:** one consumer coroutine per `NetworkSession` handles its packets on the game thread. `OnlinePlayers` is the list of who is online, and `Player.logout()` is the one way out: anything a player starts must be cancelled there.
 - Matching client code: `Game-Client/javafx/src/main/kotlin/com/client/packets/`.
 
