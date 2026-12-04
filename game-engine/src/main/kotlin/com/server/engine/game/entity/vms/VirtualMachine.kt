@@ -18,13 +18,18 @@ import com.server.engine.game.entity.vms.processes.VirtualProcessComponent
 import com.server.engine.game.world.GameWorld
 import com.server.engine.utilities.get
 import com.server.engine.utilities.inject
+import com.xenomachina.argparser.SystemExitException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.json.*
 import org.koin.core.qualifier.named
+import java.io.StringWriter
 import java.util.*
+import java.util.logging.Level
+import java.util.logging.Logger
 import kotlin.reflect.KClass
 
 class VirtualMachine private constructor(id: UUID = UUID.randomUUID()) : ComponentManager<VMComponent>, TickingEntity {
@@ -58,20 +63,7 @@ class VirtualMachine private constructor(id: UUID = UUID.randomUUID()) : Compone
         }
         with(VirtualProcessComponent())
 
-        systemCalls.onEach {
-            if (has<CommandManager>()) {
-                val manager = component<CommandManager>()
-                if (it.isRemote && has<ConnectionComponent>()) {
-                    val con = component<ConnectionComponent>()
-                    val remoteVM = con.remoteVM
-                    if (con.remoteAddress.value != "localhost" && remoteVM != null) {
-                        manager.execute(it.args, this, remoteVM)
-                    }
-                } else {
-                    manager.execute(it.args, this)
-                }
-            }
-        }.launchIn(GameDispatcher)
+        systemCalls.onEach { runSystemCall(it) }.launchIn(GameDispatcher)
     }
 
     val systemCalls = MutableSharedFlow<SystemCall>(
@@ -83,6 +75,47 @@ class VirtualMachine private constructor(id: UUID = UUID.randomUUID()) : Compone
         extraBufferCapacity = Short.MAX_VALUE.toInt(),
         onBufferOverflow = BufferOverflow.DROP_LATEST
     )
+
+    /** The command boundary: whatever a command throws, this VM keeps accepting the next one. */
+    private suspend fun runSystemCall(call: SystemCall) {
+        val command = call.name.take(MAX_COMMAND_NAME)
+        try {
+            dispatch(call)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SystemExitException) {
+            // Argument errors and --help: the parser writes the text meant for the user.
+            val text = StringWriter().also { e.printUserMessage(it, command, USAGE_COLUMNS) }
+            refuse(text.toString().trim(), "Usage")
+        } catch (e: NumberFormatException) {
+            refuse("$command: expected a number. Try '$command --help'.", "Usage")
+        } catch (e: IndexOutOfBoundsException) {
+            refuse("$command: missing or malformed argument. Try '$command --help'.", "Usage")
+        } catch (e: Throwable) {
+            // Arguments are left out of the log because they can carry passwords.
+            commandLog.log(Level.SEVERE, "Command '$command' failed on VM '$name' at $address ($id)", e)
+            refuse("$command: the command could not be executed.", "Command Failed")
+        }
+    }
+
+    private suspend fun dispatch(call: SystemCall) {
+        if (!has<CommandManager>()) return
+        val manager = component<CommandManager>()
+        if (call.isRemote && has<ConnectionComponent>()) {
+            val con = component<ConnectionComponent>()
+            val remoteVM = con.remoteVM
+            if (con.remoteAddress.value != "localhost" && remoteVM != null) {
+                manager.execute(call.args, this, remoteVM)
+            }
+        } else {
+            manager.execute(call.args, this)
+        }
+    }
+
+    private suspend fun refuse(message: String, title: String) {
+        // Alert strings carry a one-byte length on the wire.
+        alert(message.take(MAX_ALERT_LENGTH), title)
+    }
 
     override fun addComponent(component: VMComponent): ComponentManager<VMComponent> {
         _components.putIfAbsent(component::class, component)
@@ -134,6 +167,11 @@ class VirtualMachine private constructor(id: UUID = UUID.randomUUID()) : Compone
     }
 
     companion object {
+        private const val MAX_ALERT_LENGTH = 255
+        private const val MAX_COMMAND_NAME = 32
+        private const val USAGE_COLUMNS = 80
+        private val commandLog = Logger.getLogger(VirtualMachine::class.java.name)
+
         inline fun <reified C : VMComponent> VirtualMachine.with(comp: C) = apply {
             addComponent(comp)
         }
