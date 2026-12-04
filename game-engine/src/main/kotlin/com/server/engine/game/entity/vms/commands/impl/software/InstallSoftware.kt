@@ -15,6 +15,7 @@ import com.server.engine.game.entity.vms.processes.components.software.InstallSo
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.NULL_SOFTWARE
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.component
 import com.server.engine.game.entity.vms.software.component.VersionedComponent
+import com.server.engine.game.entity.vms.software.isRunning
 import com.xenomachina.argparser.ArgParser
 import com.xenomachina.argparser.default
 import java.util.*
@@ -49,6 +50,10 @@ class InstallSoftware(
             }
             if (soft == null)
                 return NO_PROCESS
+            if (soft.isRunning()) {
+                source.alert("${soft.fullName} is already running.", "Software Install")
+                return NO_PROCESS
+            }
 
             val remSoft = if (encryptWithBest) {
                 sourceHDD.getBestSoftware("rem")

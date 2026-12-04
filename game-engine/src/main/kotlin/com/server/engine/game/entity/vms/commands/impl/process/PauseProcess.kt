@@ -2,6 +2,7 @@ package com.server.engine.game.entity.vms.commands.impl.process
 
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
+import com.server.engine.game.entity.vms.alert
 import com.server.engine.game.entity.vms.commands.VmCommand
 import com.server.engine.game.entity.vms.processes.VirtualProcess
 import com.server.engine.game.entity.vms.processes.VirtualProcessComponent
@@ -19,8 +20,12 @@ class PauseProcess(
 
     override suspend fun execute(): VirtualProcess {
         val pcm = source.component<VirtualProcessComponent>()
-        if(pcm.activeProcesses.containsKey(pid)) {
-            val pc = pcm.activeProcesses[pid]!!
+        val pc = pcm.activeProcesses[pid]
+        if(pc == null) {
+            source.alert("No process with PID $pid.", "Pause Process")
+        } else if(pc.isIndeterminate || pc.isComplete) {
+            source.alert("${pc.name} cannot be paused.", "Pause Process")
+        } else {
             pc.isPaused = !pc.isPaused
         }
         return VirtualProcess.NO_PROCESS
