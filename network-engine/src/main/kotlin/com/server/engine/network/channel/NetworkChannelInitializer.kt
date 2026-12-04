@@ -10,7 +10,6 @@ import io.netty.bootstrap.ServerBootstrap
 import io.netty.channel.ChannelInitializer
 import io.netty.channel.socket.nio.NioSocketChannel
 import io.netty.handler.codec.LengthFieldBasedFrameDecoder
-import kotlinx.coroutines.asCoroutineDispatcher
 
 class NetworkChannelInitializer(val bootstrap: ServerBootstrap) : ChannelInitializer<NioSocketChannel>() {
 
@@ -26,6 +25,6 @@ class NetworkChannelInitializer(val bootstrap: ServerBootstrap) : ChannelInitial
 
         ch.pipeline().addLast(PacketDecoder())
         ch.pipeline().addLast(PacketHeaderEncoder())
-        ch.pipeline().addLast(PacketChannelHandler(bootstrap.config().childGroup().asCoroutineDispatcher()))
+        ch.pipeline().addLast(PacketChannelHandler())
     }
 }

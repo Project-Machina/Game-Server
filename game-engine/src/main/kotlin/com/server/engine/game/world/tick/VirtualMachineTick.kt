@@ -1,6 +1,6 @@
 package com.server.engine.game.world.tick
 
-import com.server.engine.dispatchers.VirtualMachineDispatcher
+import com.server.engine.dispatchers.GameDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
@@ -19,7 +19,7 @@ class VirtualMachineTick {
     }
 
     fun subscribe(sub: TickSubscription) : Job {
-        val job = tick.onEach { sub.onTick() }.launchIn(VirtualMachineDispatcher)
+        val job = tick.onEach { sub.onTick() }.launchIn(GameDispatcher)
         subscriptions.add(job)
         return job
     }

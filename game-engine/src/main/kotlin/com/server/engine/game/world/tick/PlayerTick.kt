@@ -1,6 +1,6 @@
 package com.server.engine.game.world.tick
 
-import com.server.engine.dispatchers.PlayerDispatcher
+import com.server.engine.dispatchers.GameDispatcher
 import com.server.engine.game.entity.character.player.Player
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -20,7 +20,7 @@ class PlayerTick {
     }
 
     fun subscribe(sub: TickSubscription) : Job {
-        val job = tick.onEach { sub.onTick() }.launchIn(PlayerDispatcher)
+        val job = tick.onEach { sub.onTick() }.launchIn(GameDispatcher)
         subscriptions.add(job)
         return job
     }
@@ -32,7 +32,7 @@ class PlayerTick {
             } else {
                 player.logout()
             }
-        }.launchIn(PlayerDispatcher)
+        }.launchIn(GameDispatcher)
         val subscription = Subscription(player, job)
         player.subscription = subscription
         subscriptions.add(subscription)

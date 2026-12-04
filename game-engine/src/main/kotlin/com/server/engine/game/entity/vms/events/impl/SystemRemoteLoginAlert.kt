@@ -1,6 +1,6 @@
 package com.server.engine.game.entity.vms.events.impl
 
-import com.server.engine.dispatchers.PlayerDispatcher
+import com.server.engine.dispatchers.GameDispatcher
 import com.server.engine.game.entity.character.components.VirtualMachineLinkComponent
 import com.server.engine.game.entity.character.player.Player
 import com.server.engine.game.entity.vms.VirtualMachine
@@ -25,7 +25,7 @@ class SystemRemoteLoginAlert(
             if (it.isRemote) {
                 it.handleEventForPlayer(player, true)
             }
-        }.launchIn(PlayerDispatcher))
+        }.launchIn(GameDispatcher))
         source.component<HardDriveComponent>().markDirty()
     }
 }

@@ -1,6 +1,6 @@
 package com.server.engine.game.entity.character.player
 
-import com.server.engine.dispatchers.PlayerDispatcher
+import com.server.engine.dispatchers.GameDispatcher
 import com.server.engine.game.entity.character.Character
 import com.server.engine.game.entity.character.components.RankComponent
 import com.server.engine.game.entity.character.components.VirtualMachineLinkComponent
@@ -73,7 +73,7 @@ class Player(val name: String, val session: NetworkSession) : Character() {
                     }
                 }
             }
-        }.launchIn(PlayerDispatcher)
+        }.launchIn(GameDispatcher)
     }
 
     fun logout() {

@@ -1,6 +1,6 @@
 package com.server.engine.game.entity.character.components
 
-import com.server.engine.dispatchers.PlayerDispatcher
+import com.server.engine.dispatchers.GameDispatcher
 import com.server.engine.game.entity.character.player.Player
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
@@ -38,7 +38,7 @@ class VirtualMachineLinkComponent(val source: Player) : com.server.engine.game.e
             source.lastControlledMachine = vm.id
             monitorJobs.add(linkVM.systemOutput
                 .onEach { it.handleEventForPlayer(source, false) }
-                .launchIn(PlayerDispatcher))
+                .launchIn(GameDispatcher))
             val accman = linkVM.component<SystemAccountComponent>()
             if (accman.login("link", "root", "")) {
                 linkVM.vlog("link", "logged in as root.")

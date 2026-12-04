@@ -1,6 +1,6 @@
 package com.server.engine.game.entity.vms
 
-import com.server.engine.dispatchers.VirtualMachineDispatcher
+import com.server.engine.dispatchers.GameDispatcher
 import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.components.ComponentManager
 import com.server.engine.game.entity.TickingEntity
@@ -71,7 +71,7 @@ class VirtualMachine private constructor(id: UUID = UUID.randomUUID()) : Compone
                     manager.execute(it.args, this)
                 }
             }
-        }.launchIn(VirtualMachineDispatcher)
+        }.launchIn(GameDispatcher)
     }
 
     val systemCalls = MutableSharedFlow<SystemCall>(
