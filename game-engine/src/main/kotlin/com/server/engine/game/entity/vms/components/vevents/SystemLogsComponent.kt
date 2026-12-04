@@ -61,7 +61,7 @@ class SystemLogsComponent : VMComponent {
         isDirty = true
     }
 
-    private var observers = 0
+    private var servedResyncs = 0
     private var reportedViewer: Double = 0.0
 
     override suspend fun onTick(source: VirtualMachine) {
@@ -75,11 +75,10 @@ class SystemLogsComponent : VMComponent {
                 connected.component<SystemLogsComponent>().markDirty()
             }
         }
-        // The list is only sent on change, so someone who just started watching needs it too.
-        val subscribers = source.systemOutput.subscriptionCount.value
-        val hasNewObserver = subscribers > observers
-        observers = subscribers
-        if(isDirty || hasNewObserver) {
+        // The list is only sent on change, so someone who just started watching asks for it.
+        val isResync = source.resyncRequests != servedResyncs
+        servedResyncs = source.resyncRequests
+        if(isDirty || isResync) {
             isDirty = false
             source.systemOutput.emit(SystemLogAlert(source, this))
         }

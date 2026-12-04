@@ -46,6 +46,15 @@ class VirtualMachine private constructor(id: UUID = UUID.randomUUID()) : Compone
 
     var name: String = "Virtual Machine"
 
+    /** Counts [requestResync] calls. A component that sends on change compares it with the last count it served. */
+    var resyncRequests: Int = 0
+        private set
+
+    /** A new observer needs the full state: on the next tick, everything normally sent on change is sent again. */
+    fun requestResync() {
+        resyncRequests++
+    }
+
     fun executeCommand(name: String, vararg args: String) {
         systemCalls.tryEmit(SystemCall(name, arrayOf(*args), false))
     }

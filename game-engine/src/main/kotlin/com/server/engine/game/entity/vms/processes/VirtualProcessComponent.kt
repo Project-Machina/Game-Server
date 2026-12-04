@@ -31,7 +31,7 @@ class VirtualProcessComponent : VMComponent {
     val ramUsage: Long get() = activeProcesses.values.sumOf { it.ramCost }
     val networkUsage: Int get() = activeProcesses.values.count { it.usesNetwork && !it.isPaused && !it.isComplete }
 
-    private var observers = 0
+    private var servedResyncs = 0
 
     /**
      * Milliseconds needed to move [size] megabytes over a [networkSpeed] megabit/s link that is shared
@@ -86,10 +86,9 @@ class VirtualProcessComponent : VMComponent {
     }
 
     override suspend fun onTick(source: VirtualMachine) {
-        // Updates are only sent on change, so someone who just started watching needs the whole table.
-        val subscribers = source.systemOutput.subscriptionCount.value
-        val hasNewObserver = subscribers > observers
-        observers = subscribers
+        // Updates are only sent on change, so someone who just started watching asks for the whole table.
+        val isResync = source.resyncRequests != servedResyncs
+        servedResyncs = source.resyncRequests
 
         for (pc in _activeProcesses.values.toList()) {
             if (_activeProcesses[pc.pid] !== pc) continue
@@ -112,7 +111,7 @@ class VirtualProcessComponent : VMComponent {
                 finish(source, pc)
             } else {
                 val isDue = pc.reportDue(VirtualMachineTick.VM_TICK_MILLIS)
-                if (isDue || hasNewObserver) {
+                if (isDue || isResync) {
                     pc.markReported()
                     source.systemOutput.emit(SystemProcessAlert(source, pc))
                 }

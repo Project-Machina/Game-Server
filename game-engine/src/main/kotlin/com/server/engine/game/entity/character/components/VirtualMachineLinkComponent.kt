@@ -71,12 +71,15 @@ class VirtualMachineLinkComponent(val source: Player) : com.server.engine.game.e
     }
 
     /** Subscribed before this returns. An event that cannot be delivered does not end the monitor. */
-    private fun monitor(vm: VirtualMachine, deliver: suspend (SystemOutput<*>) -> Unit): Job =
-        GameDispatcher.launch(start = CoroutineStart.UNDISPATCHED) {
+    private fun monitor(vm: VirtualMachine, deliver: suspend (SystemOutput<*>) -> Unit): Job {
+        val job = GameDispatcher.launch(start = CoroutineStart.UNDISPATCHED) {
             vm.systemOutput.collect { event ->
                 guardTick({ "${event::class.simpleName} for player ${source.name}" }) { deliver(event) }
             }
         }
+        vm.requestResync()
+        return job
+    }
 
     override fun save(): JsonObject {
         return buildJsonObject {
