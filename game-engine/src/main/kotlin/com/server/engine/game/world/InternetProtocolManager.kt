@@ -4,25 +4,21 @@ import java.util.concurrent.ThreadLocalRandom
 
 class InternetProtocolManager {
 
-    private val random = ThreadLocalRandom.current()
-
-    val reservedAddresses = mutableListOf<String>()
+    /** Every address in use, whether generated here or assigned by hand. */
+    val reservedAddresses = mutableSetOf<String>()
 
     fun reserveAddress() : String {
         var address: String
         do {
             address = generateAddress()
-        } while(reservedAddresses.contains(address))
-        reservedAddresses.add(address)
+        } while(!reservedAddresses.add(address))
         return address
     }
 
     private fun generateAddress() : String {
-        val a1 = random.nextInt(255)
-        val a2 = random.nextInt(255)
-        val a3 = random.nextInt(255)
-        val a4 = random.nextInt(255)
-        return "$a1.$a2.$a3.$a4"
+        // current() belongs to the calling thread, so it is fetched per call.
+        val random = ThreadLocalRandom.current()
+        return List(4) { random.nextInt(256) }.joinToString(".")
     }
 
 }

@@ -64,10 +64,11 @@ class GameWorld {
     }
 
     fun markPublic(vm: VirtualMachine, address: String = "") {
-        val addr = if(address.isEmpty() || address.isBlank()) {
-            ip.reserveAddress()
-        } else address
-        publicVirtualMachines.putIfAbsent(addr, vm)
+        val addr = address.ifBlank { ip.reserveAddress() }
+        val owner = publicVirtualMachines[addr]
+        check(owner == null || owner === vm) { "Address $addr already belongs to VM ${owner?.id}" }
+        ip.reservedAddresses.add(addr)
+        publicVirtualMachines[addr] = vm
         vmToAddress.putIfAbsent(vm, addr)
         virtualMachines[vm.id] = vm
     }
