@@ -1,5 +1,8 @@
 .idea
 .gradle
-build
-keys
-world
+# Gradle output of the root and of each module
+/build/
+/*/build/
+# Server data under the repo root (see ServerPaths); unanchored, these also hid the game/world source package
+/keys
+/world
