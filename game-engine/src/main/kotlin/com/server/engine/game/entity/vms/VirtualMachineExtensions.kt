@@ -22,7 +22,6 @@ import com.server.engine.game.entity.vms.software.VirtualSoftware
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.component
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.has
 import com.server.engine.game.entity.vms.software.component.VersionedComponent
-import java.util.*
 
 fun VirtualMachine.addSoftware(vararg softwares: VirtualSoftware) : Boolean {
     if (has<HardDriveComponent>() && softwares.isNotEmpty()) {
@@ -84,8 +83,7 @@ fun VirtualMachine.directInstall(
     val sizeThreadCost = (software.size / 500).toInt()
     val remThreadCost = if (remVersion == 0.0) 0 else remVersion.toInt() / 5
     val threadCost = sizeThreadCost + remThreadCost
-    val pc =
-        VirtualProcess(name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }, true)
+    val pc = VirtualProcess(software.fullName, true)
     pc.singleton<OnFinishProcessComponent>(
         InstallSoftwareComponent(
             threadCost = threadCost,
@@ -100,5 +98,7 @@ fun VirtualMachine.directInstall(
     if (requiredRAM >= mb.availableRam) {
         return
     }
-    targetPcm.addProcess(pc)
+    if (targetPcm.addProcess(pc) == null) {
+        systemOutput.tryEmit(SystemAlert("Process limit reached.", this, "Software Install"))
+    }
 }

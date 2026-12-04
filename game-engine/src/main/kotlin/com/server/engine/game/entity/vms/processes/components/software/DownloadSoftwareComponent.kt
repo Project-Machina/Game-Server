@@ -10,7 +10,7 @@ import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.events.impl.SystemAlert
 import com.server.engine.game.entity.vms.hasSpaceFor
 import com.server.engine.game.entity.vms.processes.VirtualProcess
-import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
+import com.server.engine.game.entity.vms.processes.components.NetworkTransferComponent
 import com.server.engine.game.entity.vms.software.SoftwareBuilder
 import com.server.engine.game.entity.vms.software.VirtualSoftware
 import com.server.engine.game.entity.vms.vlog
@@ -22,7 +22,9 @@ class DownloadSoftwareComponent(
     override var runningTime: Long,
     private var software: VirtualSoftware = VirtualSoftware.NULL_SOFTWARE,
     private var target: VirtualMachine = VirtualMachine.NULL_MACHINE,
-) : OnFinishProcessComponent {
+) : NetworkTransferComponent {
+    override val transferTarget: VirtualMachine get() = target
+    override val transferSize: Long get() = software.size
     override var ramCost: Long = 0
     override var threadCost: Int = 0
 

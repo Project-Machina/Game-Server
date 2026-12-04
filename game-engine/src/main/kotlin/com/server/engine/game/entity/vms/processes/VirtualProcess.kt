@@ -25,13 +25,16 @@ class VirtualProcess(
         return if(isPaused || isComplete) 0 else _components.values.sumOf { it.threadCost }
     }
     val ramCost: Long get() {
+        if(isComplete)
+            return 0
         val total = _components.values.sumOf { it.ramCost }
-        if(isIndeterminate)
-            return total
-        return if(isPaused || isComplete) (total / 2) else total
+        return if(isPaused) (total / 2) else total
     }
 
+    /** An indeterminate process runs until it is told to complete. */
     val isComplete: Boolean get() {
+        if(isIndeterminate)
+            return shouldComplete
         val runTime = if(preferredRunningTime <= minimalRunningTime) {
             minimalRunningTime
         } else {
@@ -45,6 +48,24 @@ class VirtualProcess(
     var isPaused: Boolean = false
     var shouldComplete: Boolean = false
     var isKilled: Boolean = false
+
+    private var reportedState: Pair<Boolean, Boolean>? = null
+    private var millisSinceReport: Long = 0
+
+    /** Records that the client has been sent the current state. */
+    fun markReported() {
+        reportedState = isPaused to isComplete
+        millisSinceReport = 0
+    }
+
+    /** True if the state changed since the last report, or a progressing process owes a progress report. */
+    fun reportDue(tickMillis: Long): Boolean {
+        millisSinceReport += tickMillis
+        if(reportedState != (isPaused to isComplete))
+            return true
+        val isProgressing = !isIndeterminate && !isPaused && !isComplete
+        return isProgressing && millisSinceReport >= PROGRESS_REPORT_MILLIS
+    }
 
     override fun saveComponents(): JsonObject {
         return buildJsonObject {
@@ -125,6 +146,7 @@ class VirtualProcess(
 
     companion object {
         val NO_PROCESS = VirtualProcess("no_process")
+        private const val PROGRESS_REPORT_MILLIS = 1000L
         inline fun <reified C : ProcessComponent> VirtualProcess.with(comp: C) {
             addComponent(comp)
         }
