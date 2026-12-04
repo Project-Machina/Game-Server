@@ -20,7 +20,7 @@ private fun outgoingEncoders() = PacketEncoders().apply {
     register(VirtualSoftwareUpdateMessage)
     register(VirtualMachineUpdateMessage)
     register(VirtualEventMessage)
-    register(VirtualLogUpdateMessage) { true }
+    register(VirtualLogUpdateMessage)
     register(VirtualProcessCreateMessage)
     register(NpcPageMessage)
     register(SystemAccountUpdateMessage)
