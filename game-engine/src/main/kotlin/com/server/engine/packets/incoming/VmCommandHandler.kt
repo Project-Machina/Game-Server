@@ -39,6 +39,7 @@ class VmCommandHandler(override val opcode: Int = 2, val player: Player) : Packe
         val link = player.component<VirtualMachineLinkComponent>()
         val vm = link.linkVM
         val command = message.command
+        if (command.isBlank()) return
         val rawArgs = command.split(' ').toTypedArray()
         if(commandWhiteList.containsKey(rawArgs[0]) && player.name.lowercase() !in (commandWhiteList[rawArgs[0]] ?: emptyList())) {
             return

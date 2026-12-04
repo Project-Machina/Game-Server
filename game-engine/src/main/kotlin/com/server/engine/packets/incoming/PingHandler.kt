@@ -10,7 +10,5 @@ class PingHandler(override val opcode: Int = 1) : PacketHandler<String, Unit> {
         return packet.content.readSimpleString()
     }
 
-    override suspend fun handle(message: String) {
-        println(message)
-    }
+    override suspend fun handle(message: String) {}
 }
