@@ -4,14 +4,19 @@ import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.UpgradableComponent
 import com.server.engine.game.entity.vms.VMComponent
 import com.server.engine.game.entity.vms.VirtualMachine
+import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
+import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
 import com.server.engine.game.entity.vms.components.power.PoweredComponent
+import com.server.engine.game.entity.vms.connectedMachine
 import com.server.engine.game.entity.vms.events.impl.SystemSoftwareAlert
+import com.server.engine.game.entity.vms.runningVersion
 import com.server.engine.game.entity.vms.software.SoftwareBuilder.Companion.software
 import com.server.engine.game.entity.vms.software.VirtualSoftware
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.component
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.has
 import com.server.engine.game.entity.vms.software.component.ProcessOwnerComponent
 import com.server.engine.game.entity.vms.software.component.VersionedComponent
+import com.server.engine.game.entity.vms.software.isRunning
 import com.server.engine.game.entity.vms.software.version
 import com.server.engine.game.entity.vms.upgrades.HardDriveUpgradeComponent
 import kotlinx.serialization.json.*
@@ -25,6 +30,7 @@ class HardDriveComponent(override val upgrades: UpgradableComponent = HardDriveU
     val driveUsage: Long get() = softwares.values.sumOf { it.size }
 
     private var isDirty: Boolean = false
+    private var reportedSeeker: Double = 0.0
 
     fun addSoftware(software: VirtualSoftware): Boolean {
         return if (softwares.containsKey(software.id())) {
@@ -65,7 +71,7 @@ class HardDriveComponent(override val upgrades: UpgradableComponent = HardDriveU
     fun getBestRunningSoftwareByVersion(extension: String, version: Double): VirtualSoftware? {
         return softwares.values
             .filter { it.extension == extension && it.has<VersionedComponent>() && it.version == version }
-            .maxByOrNull { it.version }
+            .firstOrNull { it.isRunning() }
     }
 
     fun getWeakestSoftware(extension: String): VirtualSoftware? {
@@ -113,6 +119,16 @@ class HardDriveComponent(override val upgrades: UpgradableComponent = HardDriveU
     }
 
     override suspend fun onTick(source: VirtualMachine) {
+        // A seeker starting or stopping changes what this machine sees, here and where it is connected.
+        val seeker = source.runningVersion("skr")
+        if (seeker != reportedSeeker) {
+            reportedSeeker = seeker
+            markDirty()
+            val connected = source.connectedMachine
+            if (connected != null && connected.has<HardDriveComponent>()) {
+                connected.component<HardDriveComponent>().markDirty()
+            }
+        }
         if (isDirty) {
             source.systemOutput.emit(SystemSoftwareAlert(source, this))
             isDirty = false

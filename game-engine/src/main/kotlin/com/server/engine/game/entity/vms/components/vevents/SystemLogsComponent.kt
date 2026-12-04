@@ -2,19 +2,23 @@ package com.server.engine.game.entity.vms.components.vevents
 
 import com.server.engine.game.entity.vms.VMComponent
 import com.server.engine.game.entity.vms.VirtualMachine
+import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
+import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
+import com.server.engine.game.entity.vms.connectedMachine
 import com.server.engine.game.entity.vms.events.impl.SystemLogAlert
+import com.server.engine.game.entity.vms.runningVersion
 import com.server.engine.game.world.GameWorld
-import com.server.engine.game.world.tick.VirtualMachineTick.Companion.VM_TICK_MILLIS
 import kotlinx.serialization.json.*
 
 class SystemLogsComponent : VMComponent {
 
+    /** Iterates oldest first. */
     val systemLogs = mutableMapOf<Int, SystemLog>()
     private var isDirty: Boolean = false
 
     fun addLog(log: SystemLog) {
         if(log.logId == -1) {
-            setLog(getLogId(), log)
+            setLog(takeLogId(), log)
         } else {
             setLog(log.logId, log)
         }
@@ -45,31 +49,39 @@ class SystemLogsComponent : VMComponent {
         }
     }
 
-    fun getLogId() : Int {
-        var eventId = 0
-        var attempts  = 0
-        do {
-            if(attempts >= 2)
-                break
-            if(eventId >= 255) {
-                eventId = 0
-                attempts++
-            }
-            eventId++
-        } while(systemLogs.containsKey(eventId))
-        return eventId
+    /** A free id; when every id is taken, the oldest log makes room. */
+    private fun takeLogId() : Int {
+        return (1..MAX_LOGS).firstOrNull { !systemLogs.containsKey(it) }
+            ?: systemLogs.keys.first().also { systemLogs.remove(it) }
     }
 
     operator fun contains(id: Int) = systemLogs.containsKey(id)
 
-    private var lastUpdate: Long = 0
+    fun markDirty() {
+        isDirty = true
+    }
+
+    private var observers = 0
+    private var reportedViewer: Double = 0.0
 
     override suspend fun onTick(source: VirtualMachine) {
-        lastUpdate += VM_TICK_MILLIS
-        if(isDirty || lastUpdate >= 600) {
-            source.systemOutput.emit(SystemLogAlert(source, this))
+        // A log viewer starting or stopping changes what this machine sees, here and where it is connected.
+        val viewer = source.runningVersion("dlog")
+        if(viewer != reportedViewer) {
+            reportedViewer = viewer
+            markDirty()
+            val connected = source.connectedMachine
+            if(connected != null && connected.has<SystemLogsComponent>()) {
+                connected.component<SystemLogsComponent>().markDirty()
+            }
+        }
+        // The list is only sent on change, so someone who just started watching needs it too.
+        val subscribers = source.systemOutput.subscriptionCount.value
+        val hasNewObserver = subscribers > observers
+        observers = subscribers
+        if(isDirty || hasNewObserver) {
             isDirty = false
-            lastUpdate = 0
+            source.systemOutput.emit(SystemLogAlert(source, this))
         }
     }
 
@@ -92,5 +104,9 @@ class SystemLogsComponent : VMComponent {
                 addLog(e)
             }
         }
+    }
+
+    private companion object {
+        const val MAX_LOGS = 255
     }
 }

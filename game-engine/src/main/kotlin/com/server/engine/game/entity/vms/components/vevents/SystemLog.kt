@@ -5,15 +5,14 @@ import com.server.engine.utilities.double
 import com.server.engine.utilities.int
 import com.server.engine.utilities.long
 import com.server.engine.utilities.string
+import java.time.Instant
 import kotlinx.serialization.json.*
-import java.time.LocalDateTime
-import java.time.ZoneOffset
 
 class SystemLog(
     source: String,
     message: String,
     hiddenVersion: Double = 0.0,
-    timestamp: Long = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
+    timestamp: Long = Instant.now().epochSecond
 ) : EventComponent {
 
     var source: String = source
@@ -27,8 +26,9 @@ class SystemLog(
 
     var logId: Int = -1
 
+    /** Hiding again never makes a log easier to find. */
     fun hide(version: Double) {
-        this.hiddenVersion = version
+        this.hiddenVersion = maxOf(hiddenVersion, version)
     }
 
     override fun save(): JsonObject {
