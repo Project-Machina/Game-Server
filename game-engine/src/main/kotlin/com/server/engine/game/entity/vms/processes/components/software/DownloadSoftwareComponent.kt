@@ -14,41 +14,51 @@ import com.server.engine.game.entity.vms.events.impl.SystemAlert
 import com.server.engine.game.entity.vms.hasSpaceFor
 import com.server.engine.game.entity.vms.processes.VirtualProcess
 import com.server.engine.game.entity.vms.processes.components.NetworkTransferComponent
-import com.server.engine.game.entity.vms.software.SoftwareBuilder
+import com.server.engine.game.entity.vms.software.SoftwareRef
 import com.server.engine.game.entity.vms.software.VirtualSoftware
 import com.server.engine.game.entity.vms.vlog
-import com.server.engine.game.world.GameWorld
+import com.server.engine.game.world.GameWorld.Companion.vmachine
+import com.server.engine.utilities.string
 import kotlinx.serialization.json.*
 
 class DownloadSoftwareComponent(
     override var networkCost: Int,
     override var runningTime: Long,
-    private var software: VirtualSoftware = VirtualSoftware.NULL_SOFTWARE,
-    private var target: VirtualMachine = VirtualMachine.NULL_MACHINE,
+    private val softwareRef: SoftwareRef = SoftwareRef(),
+    private var targetId: String? = null,
 ) : NetworkTransferComponent {
-    override val transferTarget: VirtualMachine get() = target
-    override val transferSize: Long get() = software.size
+
+    constructor(networkCost: Int, runningTime: Long, software: VirtualSoftware, target: VirtualMachine)
+            : this(networkCost, runningTime, SoftwareRef.to(software), target.id.toString())
+
+    private fun target(): VirtualMachine? = targetId?.let { vmachine(it) }
+
+    override val transferTarget: VirtualMachine
+        get() = target() ?: VirtualMachine.NULL_MACHINE
+    override fun transferSizeOn(host: VirtualMachine): Long =
+        target()?.let { softwareRef.resolveOn(it)?.size } ?: 0L
     override var ramCost: Long = 0
     override var threadCost: Int = 0
 
     override suspend fun onTick(source: VirtualMachine, process: VirtualProcess) {
-        if(software === VirtualSoftware.NULL_SOFTWARE || target == VirtualMachine.NULL_MACHINE) {
+        val target = target() ?: return
+        if (softwareRef.isNull) {
             return
         }
         if(!target.has<HardDriveComponent>() || !source.has<HardDriveComponent>()) {
             return
         }
         val sourceHDD = source.component<HardDriveComponent>()
-        val targetHDD = target.component<HardDriveComponent>()
         if (!requireRemoteAccess(target, source, RemotePerm.FTP, "Download")) {
             return
         }
-        if (!targetHDD.hasSoftware(software.id()) || !source.canSee(software)) {
+        val software = softwareRef.resolveOn(target)
+        if (software == null || !source.canSee(software)) {
             source.alert("Software does not exist", "Download")
             return
         }
         //Consider allowing override for feature of viruses
-        if(sourceHDD.hasSoftware(software.id())) {
+        if(sourceHDD.hasSoftware(software.id)) {
             return
         }
         if(!source.hasSpaceFor(software)) {
@@ -76,26 +86,17 @@ class DownloadSoftwareComponent(
     override fun save(): JsonObject {
         return buildJsonObject {
             put("stats", super.save())
-            if (target !== VirtualMachine.NULL_MACHINE) {
-                put("target", target.id.toString())
-            }
-            if (software !== VirtualSoftware.NULL_SOFTWARE) {
-                put("software", software.saveComponents())
-            }
+            targetId?.let { put("target", it) }
+            softwareRef.write(this, "software")
         }
     }
 
     override fun load(json: JsonObject) {
-        super.load(json)
+        super.load(json["stats"]!!.jsonObject)
         if (json.containsKey("target")) {
-            val target = GameWorld.vmachine(json["target"]!!.jsonPrimitive.content)
-            if (target != null) {
-                this.target = target
-            }
+            targetId = json.string("target")
         }
-        if (json.containsKey("software")) {
-            software = SoftwareBuilder.fromJson(json["software"]!!.jsonObject)
-        }
+        softwareRef.read(json, "software")
     }
 
     companion object : ComponentFactory<DownloadSoftwareComponent> {

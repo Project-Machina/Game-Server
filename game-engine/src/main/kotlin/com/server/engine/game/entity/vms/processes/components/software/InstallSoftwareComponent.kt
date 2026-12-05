@@ -22,12 +22,14 @@ import com.server.engine.game.entity.vms.processes.VirtualProcessComponent
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
 import com.server.engine.game.entity.vms.processes.components.ResourceComponent
 import com.server.engine.game.entity.vms.processes.components.ResourceUsageComponent
-import com.server.engine.game.entity.vms.software.SoftwareBuilder.Companion.fromJson
+import com.server.engine.game.entity.vms.software.SoftwareRef
 import com.server.engine.game.entity.vms.software.VirtualSoftware
+import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.NULL_SOFTWARE
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.replace
 import com.server.engine.game.entity.vms.software.component.ProcessOwnerComponent
 import com.server.engine.game.entity.vms.software.isRunning
-import com.server.engine.game.world.GameWorld.Companion.vmachine
+import com.server.engine.game.world.resolveTarget
+import com.server.engine.utilities.string
 import kotlinx.serialization.json.*
 
 class InstallSoftwareComponent(
@@ -35,18 +37,28 @@ class InstallSoftwareComponent(
     override var networkCost: Int = 0,
     override var ramCost: Long = 0,
     override var runningTime: Long = 3000,
-    private var software: VirtualSoftware = VirtualSoftware.NULL_SOFTWARE,
-    private var remSoftware: VirtualSoftware = VirtualSoftware.NULL_SOFTWARE,
-    private var target: VirtualMachine = NULL_MACHINE,
+    private val softwareRef: SoftwareRef = SoftwareRef(),
+    private var encrypted: Boolean = false,
+    private var targetId: String? = null,
 ) : OnFinishProcessComponent {
 
+    constructor(
+        threadCost: Int,
+        software: VirtualSoftware,
+        remSoftware: VirtualSoftware = NULL_SOFTWARE,
+        target: VirtualMachine = NULL_MACHINE,
+    ) : this(threadCost = threadCost, softwareRef = SoftwareRef.to(software),
+            encrypted = remSoftware !== NULL_SOFTWARE, targetId = target.id.toString())
+
     override suspend fun onTick(source: VirtualMachine, process: VirtualProcess) {
+        val target = resolveTarget(targetId, source) ?: return
         if (!requireRemoteAccess(target, source, RemotePerm.SSH, "Software Install")) {
             return
         }
 
         val hdd: HardDriveComponent = target.component()
-        if (!hdd.hasSoftware(software.id()) || !source.canSee(software)) {
+        val software = softwareRef.resolveOn(target)
+        if (software == null || !source.canSee(software)) {
             source.alert("Software does not exist", "Software Install")
             return
         }
@@ -57,9 +69,9 @@ class InstallSoftwareComponent(
         val pcm: VirtualProcessComponent = target.component()
         val mb: MotherboardComponent = target.component()
 
-        val pc = if (remSoftware === VirtualSoftware.NULL_SOFTWARE) {
-            VirtualProcess(software.fullName, isIndeterminate = true)
-        } else VirtualProcess("${software.fullName} (Encrypted)", isIndeterminate = true)
+        val pc = if (encrypted) {
+            VirtualProcess("${software.fullName} (Encrypted)", isIndeterminate = true)
+        } else VirtualProcess(software.fullName, isIndeterminate = true)
 
         var ramCost = (software.size * 0.01).toLong()
         if (ramCost <= 0) {
@@ -91,14 +103,10 @@ class InstallSoftwareComponent(
     override fun save(): JsonObject {
         return buildJsonObject {
             put("stats", super.save())
-            if (target !== NULL_MACHINE) {
-                put("target", target.id.toString())
-            }
-            if (software !== VirtualSoftware.NULL_SOFTWARE) {
-                put("software", software.saveComponents())
-            }
-            if (remSoftware !== VirtualSoftware.NULL_SOFTWARE) {
-                put("remSoftware", remSoftware.saveComponents())
+            targetId?.let { put("target", it) }
+            softwareRef.write(this, "software")
+            if (encrypted) {
+                put("encrypted", true)
             }
         }
     }
@@ -106,17 +114,10 @@ class InstallSoftwareComponent(
     override fun load(json: JsonObject) {
         super.load(json["stats"]!!.jsonObject)
         if (json.containsKey("target")) {
-            val target = vmachine(json["target"]!!.jsonPrimitive.content)
-            if (target != null) {
-                this.target = target
-            }
+            targetId = json.string("target")
         }
-        if (json.containsKey("software")) {
-            software = fromJson(json["software"]!!.jsonObject)
-        }
-        if (json.containsKey("remSoftware")) {
-            remSoftware = fromJson(json["remSoftware"]!!.jsonObject)
-        }
+        softwareRef.read(json, "software")
+        encrypted = json["encrypted"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
     }
 
     companion object : ComponentFactory<InstallSoftwareComponent> {

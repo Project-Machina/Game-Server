@@ -10,15 +10,14 @@ import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.events.impl.SystemSoftwareAlert
 import com.server.engine.game.entity.vms.processes.VirtualProcess
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
-import com.server.engine.game.entity.vms.software.SoftwareBuilder
+import com.server.engine.game.entity.vms.software.SoftwareRef
 import com.server.engine.game.entity.vms.software.VirtualSoftware
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.replace
 import com.server.engine.game.entity.vms.software.canSeek
 import com.server.engine.game.entity.vms.software.component.VisibleComponent
 import com.server.engine.game.entity.vms.software.isRunning
 import com.server.engine.game.entity.vms.software.version
-import com.server.engine.game.world.GameWorld
-import com.server.engine.utilities.jobj
+import com.server.engine.game.world.resolveTarget
 import com.server.engine.utilities.string
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -27,24 +26,36 @@ import kotlinx.serialization.json.put
 
 class SeekSoftwareComponent(
     override var threadCost: Int,
-    var target: VirtualMachine = VirtualMachine.NULL_MACHINE,
-    var seekerSoftware: VirtualSoftware = VirtualSoftware.NULL_SOFTWARE,
-    var softwareToSeek: VirtualSoftware = VirtualSoftware.NULL_SOFTWARE
+    private var targetId: String? = null,
+    private val seekerRef: SoftwareRef = SoftwareRef(),
+    private val targetSoftwareRef: SoftwareRef = SoftwareRef()
 ) : OnFinishProcessComponent {
+
+    constructor(
+        threadCost: Int,
+        target: VirtualMachine,
+        seekerSoftware: VirtualSoftware,
+        softwareToSeek: VirtualSoftware
+    ) : this(threadCost, targetId = target.id.toString(),
+        seekerRef = SoftwareRef.to(seekerSoftware), targetSoftwareRef = SoftwareRef.to(softwareToSeek))
+
     override var networkCost: Int = 0
     override var ramCost: Long = 0
     override var runningTime: Long = 3000
 
     override suspend fun onTick(source: VirtualMachine, process: VirtualProcess) {
+        val target = resolveTarget(targetId, source) ?: return
         if (!requireRemoteAccess(target, source, RemotePerm.SSH, "Software Seek")) {
             return
         }
-        if (!source.component<HardDriveComponent>().hasSoftware(seekerSoftware.id()) || !seekerSoftware.isRunning()) {
+        val seekerSoftware = seekerRef.resolveOn(source)
+        if (seekerSoftware == null || !source.component<HardDriveComponent>().hasSoftware(seekerSoftware.id) || !seekerSoftware.isRunning()) {
             source.alert("The seeker is no longer running.", "Software Seek")
             return
         }
         val targetHDD = target.component<HardDriveComponent>()
-        if (!targetHDD.hasSoftware(softwareToSeek.id()) || !softwareToSeek.canSeek(seekerSoftware.version)) {
+        val softwareToSeek = targetSoftwareRef.resolveOn(target)
+        if (softwareToSeek == null || !softwareToSeek.canSeek(seekerSoftware.version)) {
             source.alert("Unable to seek/find software.", "Software Seek")
             return
         }
@@ -59,28 +70,19 @@ class SeekSoftwareComponent(
     override fun save(): JsonObject {
         return buildJsonObject {
             put("stats", super.save())
-            put("target", target.id.toString())
-            put("seekerSoftware", seekerSoftware.saveComponents())
-            put("softwareToSeek", softwareToSeek.saveComponents())
+            targetId?.let { put("target", it) }
+            seekerRef.write(this, "seekerSoftware")
+            targetSoftwareRef.write(this, "softwareToSeek")
         }
     }
 
     override fun load(json: JsonObject) {
         super.load(json["stats"]!!.jsonObject)
-        val target = GameWorld.vmachine(json.string("target"))
-        val seekerSoftware = SoftwareBuilder.software()
-        val softwareToSeek = SoftwareBuilder.software()
-        seekerSoftware.loadComponents(json.jobj("seekerSoftware"))
-        softwareToSeek.loadComponents(json.jobj("softwareToSeek"))
-        if (seekerSoftware.name.isNotEmpty()) {
-            this.seekerSoftware = seekerSoftware
+        if (json.containsKey("target")) {
+            targetId = json.string("target")
         }
-        if (softwareToSeek.name.isNotEmpty()) {
-            this.softwareToSeek = softwareToSeek
-        }
-        if (target != null) {
-            this.target = target
-        }
+        seekerRef.read(json, "seekerSoftware")
+        targetSoftwareRef.read(json, "softwareToSeek")
     }
 
     companion object : ComponentFactory<SeekSoftwareComponent> {

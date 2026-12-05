@@ -4,6 +4,7 @@ import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
+import com.server.engine.game.entity.vms.canSee
 import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
 import com.server.engine.game.entity.vms.processes.VirtualProcess
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
@@ -17,7 +18,8 @@ class ClearLogsComponent(override var threadCost: Int) : OnFinishProcessComponen
     override suspend fun onTick(source: VirtualMachine, process: VirtualProcess) {
         if(source.has<SystemLogsComponent>()) {
             val logs = source.component<SystemLogsComponent>()
-            logs.clear()
+            // Only what the clearing machine can see: hidden logs stay.
+            logs.removeVisible { source.canSee(it) }
         }
     }
 

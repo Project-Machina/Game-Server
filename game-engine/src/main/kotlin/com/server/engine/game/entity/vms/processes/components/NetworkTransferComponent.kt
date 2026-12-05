@@ -6,6 +6,6 @@ import com.server.engine.game.entity.vms.VirtualMachine
 interface NetworkTransferComponent : OnFinishProcessComponent {
     val transferTarget: VirtualMachine
 
-    /** Megabytes. */
-    val transferSize: Long
+    /** Megabytes this process moves between [host] (the machine running it) and its transfer target. */
+    fun transferSizeOn(host: VirtualMachine): Long
 }

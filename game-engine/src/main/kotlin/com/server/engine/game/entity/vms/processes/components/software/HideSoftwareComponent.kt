@@ -2,7 +2,6 @@ package com.server.engine.game.entity.vms.processes.components.software
 
 import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.VirtualMachine
-import com.server.engine.game.entity.vms.VirtualMachine.Companion.NULL_MACHINE
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
 import com.server.engine.game.entity.vms.accounts.RemotePerm
 import com.server.engine.game.entity.vms.accounts.requireRemoteAccess
@@ -12,17 +11,15 @@ import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.events.impl.SystemSoftwareAlert
 import com.server.engine.game.entity.vms.processes.VirtualProcess
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
-import com.server.engine.game.entity.vms.software.SoftwareBuilder.Companion.software
+import com.server.engine.game.entity.vms.software.SoftwareRef
 import com.server.engine.game.entity.vms.software.VirtualSoftware
-import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.NULL_SOFTWARE
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.component
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.has
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.replace
 import com.server.engine.game.entity.vms.software.component.VisibleComponent
 import com.server.engine.game.entity.vms.software.isRunning
 import com.server.engine.game.entity.vms.software.version
-import com.server.engine.game.world.GameWorld.Companion.vmachine
-import com.server.engine.utilities.jobj
+import com.server.engine.game.world.resolveTarget
 import com.server.engine.utilities.string
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -34,27 +31,32 @@ class HideSoftwareComponent(
     override var networkCost: Int = 0,
     override var ramCost: Long = 0,
     override var runningTime: Long = 3000,
-    var target: VirtualMachine = NULL_MACHINE,
-    var hiderSoftware: VirtualSoftware = NULL_SOFTWARE,
-    var softwareToHide: VirtualSoftware = NULL_SOFTWARE
+    private var targetId: String? = null,
+    private val hiderRef: SoftwareRef = SoftwareRef(),
+    private val targetSoftwareRef: SoftwareRef = SoftwareRef()
 ) : OnFinishProcessComponent {
 
+    constructor(
+        threadCost: Int,
+        target: VirtualMachine,
+        hiderSoftware: VirtualSoftware,
+        softwareToHide: VirtualSoftware
+    ) : this(threadCost, targetId = target.id.toString(),
+        hiderRef = SoftwareRef.to(hiderSoftware), targetSoftwareRef = SoftwareRef.to(softwareToHide))
+
     override suspend fun onTick(source: VirtualMachine, process: VirtualProcess) {
-        if(target === NULL_MACHINE) {
+        val target = resolveTarget(targetId, source) ?: return
+        if (!requireRemoteAccess(target, source, RemotePerm.SSH, "Hide")) {
             return
         }
-        if(hiderSoftware == NULL_SOFTWARE || softwareToHide == NULL_SOFTWARE) {
-            return
-        }
-        if(!requireRemoteAccess(target, source, RemotePerm.SSH, "Hide")) {
-            return
-        }
-        if(!source.component<HardDriveComponent>().hasSoftware(hiderSoftware.id()) || !hiderSoftware.isRunning()) {
+        val hiderSoftware = hiderRef.resolveOn(source)
+        if (hiderSoftware == null || !source.component<HardDriveComponent>().hasSoftware(hiderSoftware.id) || !hiderSoftware.isRunning()) {
             source.alert("The hider is no longer running.", "Hide")
             return
         }
         val targetHDD = target.component<HardDriveComponent>()
-        if(!targetHDD.hasSoftware(softwareToHide.id()) || !source.canSee(softwareToHide)) {
+        val softwareToHide = targetSoftwareRef.resolveOn(target)
+        if (softwareToHide == null || !source.canSee(softwareToHide)) {
             source.alert("Unable to hide/find software.", "Hide")
             return
         }
@@ -74,28 +76,19 @@ class HideSoftwareComponent(
     override fun save(): JsonObject {
         return buildJsonObject {
             put("stats", super.save())
-            put("target", target.id.toString())
-            put("hiderSoftware", hiderSoftware.saveComponents())
-            put("softwareToHide", softwareToHide.saveComponents())
+            targetId?.let { put("target", it) }
+            hiderRef.write(this, "hiderSoftware")
+            targetSoftwareRef.write(this, "softwareToHide")
         }
     }
 
     override fun load(json: JsonObject) {
         super.load(json["stats"]!!.jsonObject)
-        val target = vmachine(json.string("target"))
-        val hiderSoftware = software()
-        val softwareToHide = software()
-        hiderSoftware.loadComponents(json.jobj("hiderSoftware"))
-        softwareToHide.loadComponents(json.jobj("softwareToHide"))
-        if (hiderSoftware.name.isNotEmpty()) {
-            this.hiderSoftware = hiderSoftware
+        if (json.containsKey("target")) {
+            targetId = json.string("target")
         }
-        if (softwareToHide.name.isNotEmpty()) {
-            this.softwareToHide = softwareToHide
-        }
-        if (target != null) {
-            this.target = target
-        }
+        hiderRef.read(json, "hiderSoftware")
+        targetSoftwareRef.read(json, "softwareToHide")
     }
 
     companion object : ComponentFactory<HideSoftwareComponent> {

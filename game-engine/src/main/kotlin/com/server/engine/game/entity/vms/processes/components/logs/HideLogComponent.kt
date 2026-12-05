@@ -12,12 +12,11 @@ import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
 import com.server.engine.game.entity.vms.processes.VirtualProcess
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
-import com.server.engine.game.entity.vms.software.SoftwareBuilder.Companion.software
+import com.server.engine.game.entity.vms.software.SoftwareRef
 import com.server.engine.game.entity.vms.software.VirtualSoftware
 import com.server.engine.game.entity.vms.software.isRunning
 import com.server.engine.game.entity.vms.software.version
-import com.server.engine.game.world.GameWorld.Companion.vmachine
-import com.server.engine.utilities.int
+import com.server.engine.game.world.resolveTarget
 import com.server.engine.utilities.string
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -29,51 +28,61 @@ class HideLogComponent(
     override var networkCost: Int = 0,
     override var ramCost: Long = 0,
     override var runningTime: Long = 0,
-    private var hiderSoft: VirtualSoftware = VirtualSoftware.NULL_SOFTWARE,
-    private var logId: Int = -1,
-    private var target: VirtualMachine = VirtualMachine.NULL_MACHINE
+    private val hiderRef: SoftwareRef = SoftwareRef(),
+    /** The log's stable identity: a slot number can be reused by a new log before this finishes. */
+    private var logUuid: String? = null,
+    private var targetId: String? = null
 ) : OnFinishProcessComponent {
 
+    constructor(
+        threadCost: Int,
+        hiderSoft: VirtualSoftware,
+        logUuid: String,
+        target: VirtualMachine
+    ) : this(threadCost = threadCost, hiderRef = SoftwareRef.to(hiderSoft),
+        logUuid = logUuid, targetId = target.id.toString())
+
     override suspend fun onTick(source: VirtualMachine, process: VirtualProcess) {
-        if(hiderSoft === VirtualSoftware.NULL_SOFTWARE || logId == -1 || target == VirtualMachine.NULL_MACHINE)
+        val target = resolveTarget(targetId, source) ?: return
+        val logUuid = logUuid ?: return
+        if (!requireRemoteAccess(target, source, RemotePerm.SSH, "Hide Log"))
             return
-        if(!requireRemoteAccess(target, source, RemotePerm.SSH, "Hide Log"))
-            return
-        if(!source.component<HardDriveComponent>().hasSoftware(hiderSoft.id()) || !hiderSoft.isRunning()) {
+        val hiderSoft = hiderRef.resolveOn(source)
+        if (hiderSoft == null || !source.component<HardDriveComponent>().hasSoftware(hiderSoft.id) || !hiderSoft.isRunning()) {
             source.alert("The hider is no longer running.", "Hide Log")
             return
         }
         val targetLogs = if(target.has<SystemLogsComponent>()) target.component<SystemLogsComponent>() else null
-        val log = targetLogs?.systemLogs?.get(logId)
+        // Only the log this process was started on: never one that reused its id or slot since.
+        val log = targetLogs?.findByUuid(logUuid)
         if(targetLogs == null || log == null || !source.canSee(log)) {
             source.alert("Log not found.", "Hide Log")
             return
         }
         if(hiderSoft.version < log.hiddenVersion) {
-            source.alert("Log $logId is already hidden by a newer hider.", "Hide Log")
+            source.alert("Log ${log.logId} is already hidden by a newer hider.", "Hide Log")
             return
         }
-        targetLogs.hideLog(logId, hiderSoft.version)
+        targetLogs.hideLog(log.logId, hiderSoft.version)
     }
 
     override fun save(): JsonObject {
         return buildJsonObject {
             put("stats", super.save())
-            put("hiderSoft", hiderSoft.saveComponents())
-            put("logId", logId)
-            put("target", target.id.toString())
+            hiderRef.write(this, "hiderSoft")
+            logUuid?.let { put("logUuid", it) }
+            targetId?.let { put("target", it) }
         }
     }
 
     override fun load(json: JsonObject) {
         super.load(json["stats"]!!.jsonObject)
-        val hiderSoft = software()
-        hiderSoft.loadComponents(json["hiderSoft"]!!.jsonObject)
-        this.logId = json.int("logId")
-        this.hiderSoft = hiderSoft
-        val target = vmachine(json.string("target"))
-        if(target != null) {
-            this.target = target
+        hiderRef.read(json, "hiderSoft")
+        if (json.containsKey("logUuid")) {
+            logUuid = json.string("logUuid")
+        }
+        if (json.containsKey("target")) {
+            targetId = json.string("target")
         }
     }
 

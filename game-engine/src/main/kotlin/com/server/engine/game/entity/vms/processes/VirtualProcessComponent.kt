@@ -1,5 +1,6 @@
 package com.server.engine.game.entity.vms.processes
 
+import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.VMComponent
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
@@ -75,8 +76,9 @@ class VirtualProcessComponent : VMComponent {
             RemovalReason.IMMEDIATE -> {}
         }
         if (pc.has<SoftwareLinkComponent>()) {
-            val software = pc.component<SoftwareLinkComponent>().software
-            if (software.has<ProcessOwnerComponent>() && software.component<ProcessOwnerComponent>().pid == pid) {
+            // The link resolves on the machine whose table held the process; the software may be gone.
+            val software = pc.component<SoftwareLinkComponent>().softwareOn(source)
+            if (software != null && software.has<ProcessOwnerComponent>() && software.component<ProcessOwnerComponent>().pid == pid) {
                 software.component<ProcessOwnerComponent>().pid = -1
                 source.systemOutput.emit(SystemSoftwareAlert(source))
             }
@@ -134,7 +136,7 @@ class VirtualProcessComponent : VMComponent {
             val targetMb = transfer.transferTarget.component<MotherboardComponent>()
             val speed = (mb.availableNetwork + targetMb.availableNetwork) / 2
             if (speed <= 0) return true
-            pc.preferredRunningTime = calculateNetworkTime(transfer.transferSize, speed)
+            pc.preferredRunningTime = calculateNetworkTime(transfer.transferSizeOn(source), speed)
         } else {
             if (mb.availableThreads <= 0) return true
             pc.preferredRunningTime = calculateRunningTime(
@@ -179,13 +181,18 @@ class VirtualProcessComponent : VMComponent {
             processArray.forEach {
                 val pc = VirtualProcess("")
                 pc.loadComponents(it.jsonObject)
-                addProcess(pc)
+                // A restored process keeps its pid, so its software's ProcessOwner link still matches.
+                if (pc.pid in 1..MAX_PROCESSES) _activeProcesses[pc.pid] = pc
             }
         }
     }
-    companion object {
+    companion object : ComponentFactory<VirtualProcessComponent> {
         const val MAX_PROCESSES = 256
         private const val MEGABITS_PER_MEGABYTE = 8L
         private const val MILLIS_PER_SECOND = 1000L
+
+        override fun create(): VirtualProcessComponent {
+            return VirtualProcessComponent()
+        }
     }
 }
