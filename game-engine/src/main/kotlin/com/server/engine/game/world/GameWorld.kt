@@ -49,6 +49,15 @@ class GameWorld {
     val domainToAddress = mutableMapOf<String, String>()
     val addressToDomain = mutableMapOf<String, String>()
 
+    /**
+     * Index entries whose VM did not load: address -> uuid, and domain -> address. A skipped file
+     * is left alone and waits for a repair, so every save must keep carrying its entries and must
+     * keep its address reserved; otherwise the entry is forgotten, the address can be handed to
+     * another machine, and the repaired file is unreachable.
+     */
+    private val pendingPublic = LinkedHashMap<String, String>()
+    private val pendingDomains = LinkedHashMap<String, String>()
+
     private val worldFile: Path get() = dir.resolve(WORLD_FILE)
 
     val ip: InternetProtocolManager by inject()
@@ -75,10 +84,14 @@ class GameWorld {
     fun validateDomain(domain: String) = domainToAddress.containsKey(domain)
 
     fun registerDomain(domain: String, address: String) {
-        if(!validateDomain(domain) && publicVirtualMachines.containsKey(address)) {
-            domainToAddress.putIfAbsent(domain, address)
-            addressToDomain.putIfAbsent(address, domain)
+        if(validateDomain(domain)) return
+        if(!publicVirtualMachines.containsKey(address)) {
+            // The VM behind this domain did not load; the mapping stays in the index until it does.
+            pendingDomains.putIfAbsent(domain, address)
+            return
         }
+        domainToAddress.putIfAbsent(domain, address)
+        addressToDomain.putIfAbsent(address, domain)
     }
 
     fun markPublic(vm: VirtualMachine, address: String = "") {
@@ -89,6 +102,16 @@ class GameWorld {
         publicVirtualMachines[addr] = vm
         vmToAddress.putIfAbsent(vm, addr)
         virtualMachines[vm.id] = vm
+        // A VM that loads again claims back its own entries.
+        if (pendingPublic.remove(addr) != null) {
+            worldLog.info("VM ${vm.id} is reachable at $addr again.")
+        }
+        val claimed = pendingDomains.filterValues { it == addr }.keys.toList()
+        claimed.forEach { domain ->
+            pendingDomains.remove(domain)
+            domainToAddress.putIfAbsent(domain, addr)
+            addressToDomain.putIfAbsent(addr, domain)
+        }
     }
 
     fun saveWorld() {
@@ -111,6 +134,16 @@ class GameWorld {
                         })
                     }
                 }
+                // Entries whose VM did not load stay in the index, so that a repaired file is
+                // still reachable and its address is never handed out twice.
+                pendingPublic.forEach { (addr, uuid) ->
+                    if (!publicVirtualMachines.containsKey(addr)) {
+                        add(buildJsonObject {
+                            put("address", addr)
+                            put("uuid", uuid)
+                        })
+                    }
+                }
             }
             putJsonArray("domains") {
                 domainToAddress.forEach { (domain, address) ->
@@ -118,6 +151,14 @@ class GameWorld {
                         put("domain", domain)
                         put("address", address)
                     })
+                }
+                pendingDomains.forEach { (domain, address) ->
+                    if (!domainToAddress.containsKey(domain)) {
+                        add(buildJsonObject {
+                            put("domain", domain)
+                            put("address", address)
+                        })
+                    }
                 }
             }
         }
@@ -150,7 +191,7 @@ class GameWorld {
             } catch (e: MissingComponentFactoryException) {
                 throw e
             } catch (e: Exception) {
-                worldLog.log(Level.SEVERE, "Skipping VM in ${file.fileName}; it will be overwritten on the next save.", e)
+                worldLog.log(Level.SEVERE, "Skipping VM in ${file.fileName}; its file is left untouched and its index entry is kept until it loads again.", e)
                 virtualMachines.remove(vm.id)
             }
         }
@@ -167,11 +208,17 @@ class GameWorld {
         }
         index["public"]?.jsonArray?.forEach { entry ->
             val obj = entry.jsonObject
-            val vm = virtualMachines[UUID.fromString(obj["uuid"]!!.jsonPrimitive.content)]
+            val uuid = obj["uuid"]!!.jsonPrimitive.content
+            val address = obj["address"]!!.jsonPrimitive.content
+            val vm = virtualMachines[UUID.fromString(uuid)]
             if (vm == null) {
-                worldLog.warning("World index points at missing VM ${obj["uuid"]!!.jsonPrimitive.content}")
+                // Keep the address reserved so no other machine can be given it while this
+                // VM's file waits to be repaired; the entry survives every save.
+                pendingPublic[address] = uuid
+                ip.reservedAddresses.add(address)
+                worldLog.warning("World index points at missing VM $uuid; $address stays reserved for it.")
             } else {
-                markPublic(vm, obj["address"]!!.jsonPrimitive.content)
+                markPublic(vm, address)
             }
         }
         index["domains"]?.jsonArray?.forEach { entry ->
