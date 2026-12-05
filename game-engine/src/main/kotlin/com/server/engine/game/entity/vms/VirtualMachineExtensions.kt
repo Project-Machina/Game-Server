@@ -43,9 +43,15 @@ fun VirtualMachine.addSoftware(vararg softwares: VirtualSoftware) : Boolean {
 fun VirtualMachine.hasSpaceFor(soft: VirtualSoftware, vararg softs: VirtualSoftware) : Boolean {
     if(!has<StorageRackComponent>() || !has<HardDriveComponent>()) return false
     val size = listOf(soft, *softs).sumOf { it.size }
+    return size <= freeDiskSpace()
+}
+
+/** The rack's capacity minus what the disk actually holds; never stored, never drifted. */
+fun VirtualMachine.freeDiskSpace(): Long {
+    if (!has<StorageRackComponent>() || !has<HardDriveComponent>()) return 0L
     val storage = component<StorageRackComponent>()
     val hdd = component<HardDriveComponent>()
-    return (hdd.driveUsage + size) <= storage.availableSpace
+    return (storage.maxCapacity - hdd.driveUsage).coerceAtLeast(0L)
 }
 
 fun VirtualMachine.vlog(source: String, msg: String, encryptedVersion: Double = 0.0) {

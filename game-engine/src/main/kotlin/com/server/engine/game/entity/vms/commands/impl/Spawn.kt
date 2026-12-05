@@ -92,7 +92,6 @@ class Spawn(override val args: Array<String>, override val parser: ArgParser, ov
         if(moreStorage) {
             val rack = source.component<StorageRackComponent>()
             rack.maxCapacity = Int.MAX_VALUE.toLong()
-            rack.availableSpace = rack.maxCapacity
         }
 
         if(softwareName.isNotEmpty()) {

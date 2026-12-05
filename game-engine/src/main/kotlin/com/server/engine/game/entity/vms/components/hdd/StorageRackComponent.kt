@@ -6,15 +6,18 @@ import kotlinx.serialization.json.*
 
 class StorageRackComponent(
     var name: String = "",
-    var maxCapacity: Long = 10000,
-    var availableSpace: Long = 10000
+    var maxCapacity: Long = 10000
 ) : VMComponent {
+
+    /**
+     * Free space is never stored: it is this capacity minus what the machine's disk holds, so it is
+     * decremented and incremented with the software itself and always agrees after a load.
+     */
 
     override fun save(): JsonObject {
         return buildJsonObject {
             put("name", name)
             put("maxCapacity", maxCapacity)
-            put("usedCapacity", availableSpace)
         }
     }
 
@@ -24,9 +27,6 @@ class StorageRackComponent(
         }
         if(json.containsKey("maxCapacity")) {
             maxCapacity = json["maxCapacity"]!!.jsonPrimitive.long
-        }
-        if(json.containsKey("usedCapacity")) {
-            availableSpace = json["usedCapacity"]!!.jsonPrimitive.long
         }
     }
 

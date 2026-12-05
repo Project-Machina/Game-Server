@@ -33,17 +33,17 @@ class HardDriveComponent(override val upgrades: UpgradableComponent = HardDriveU
     private var reportedSeeker: Double = 0.0
 
     fun addSoftware(software: VirtualSoftware): Boolean {
-        return if (softwares.containsKey(software.id())) {
+        return if (softwares.containsKey(software.id)) {
             isDirty = true
             true
         } else {
-            isDirty = softwares.putIfAbsent(software.id(), software) == null
+            isDirty = softwares.putIfAbsent(software.id, software) == null
             false
         }
     }
 
     fun deleteSoftware(software: VirtualSoftware) {
-        softwares.remove(software.id())
+        softwares.remove(software.id)
         isDirty = true
     }
 
@@ -51,8 +51,17 @@ class HardDriveComponent(override val upgrades: UpgradableComponent = HardDriveU
         return softwares[id] ?: error("Software does not exist.")
     }
 
+    fun getSoftwareOrNull(id: String): VirtualSoftware? {
+        return softwares[id]
+    }
+
     fun hasSoftware(id: String): Boolean {
         return softwares.containsKey(id)
+    }
+
+    /** A copy of the same file carries the same content fingerprint under a different id. */
+    fun findWithContent(contentId: String): VirtualSoftware? {
+        return softwares.values.firstOrNull { it.contentId() == contentId }
     }
 
     fun getBestSoftware(extension: String): VirtualSoftware? {

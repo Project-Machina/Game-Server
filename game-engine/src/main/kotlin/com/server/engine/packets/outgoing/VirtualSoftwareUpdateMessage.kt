@@ -24,7 +24,7 @@ class VirtualSoftwareUpdateMessage(
             buf.writeShort(softs.size)
             buf.writeBoolean(message.isRemote)
             softs.forEach { soft ->
-                buf.writeSimpleString(soft.id(), true)
+                buf.writeSimpleString(soft.id, true)
                 buf.writeSimpleString(soft.name)
                 buf.writeSimpleString(soft.extension)
                 buf.writeBoolean(soft.isHidden())

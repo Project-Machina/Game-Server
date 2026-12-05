@@ -2,6 +2,7 @@ package com.server.engine.packets.outgoing
 
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
+import com.server.engine.game.entity.vms.freeDiskSpace
 import com.server.engine.game.entity.vms.components.NetworkCardComponent
 import com.server.engine.game.entity.vms.components.hdd.StorageRackComponent
 import com.server.engine.game.entity.vms.components.motherboard.MotherboardComponent
@@ -34,7 +35,7 @@ class VirtualMachineUpdateMessage(val vm: VirtualMachine, val isLinked: Boolean 
             buf.writeLong(mb.availableRam)
 
             buf.writeLong(rack.maxCapacity)
-            buf.writeLong(rack.availableSpace)
+            buf.writeLong(message.vm.freeDiskSpace())
 
             buf.writeInt(mb.threadCapacity)
             buf.writeInt(mb.availableThreads)

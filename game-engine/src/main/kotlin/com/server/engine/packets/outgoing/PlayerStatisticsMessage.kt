@@ -4,6 +4,7 @@ import com.server.engine.game.entity.character.components.RankComponent
 import com.server.engine.game.entity.character.components.VirtualMachineLinkComponent
 import com.server.engine.game.entity.character.player.Player
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
+import com.server.engine.game.entity.vms.freeDiskSpace
 import com.server.engine.game.entity.vms.accounts.SystemAccountComponent
 import com.server.engine.game.entity.vms.components.connection.ConnectionComponent
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
@@ -56,7 +57,7 @@ class PlayerStatisticsMessage(val player: Player) {
             content.writeInt(rankComp.experienceForNextRank)
 
             content.writeSimpleString(storageRack.name)
-            content.writeLong(storageRack.availableSpace)
+            content.writeLong(vm.freeDiskSpace())
             content.writeLong(hardDisk.driveUsage)
 
             content.writeSimpleString(motherboard.name)

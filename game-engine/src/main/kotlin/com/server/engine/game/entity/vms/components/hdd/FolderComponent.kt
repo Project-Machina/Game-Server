@@ -11,16 +11,16 @@ class FolderComponent(override val upgrades: UpgradableComponent = UpgradableCom
     val softwares = mutableListOf<String>()
 
     fun moveSoftware(software: VirtualSoftware) : Boolean {
-        return if(softwares.contains(software.id())) {
+        return if(softwares.contains(software.id)) {
             false
         } else {
-            softwares.add(software.id())
+            softwares.add(software.id)
             true
         }
     }
 
     fun moveToParent(software: VirtualSoftware) {
-        softwares.remove(software.id())
+        softwares.remove(software.id)
     }
 
     fun canDelete() : Boolean {
