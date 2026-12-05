@@ -11,7 +11,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.koin.core.qualifier.named
+import java.util.logging.Logger
 import kotlin.reflect.KClass
+
+private val codecLog = Logger.getLogger("com.server.engine.game.components")
 
 /** Writes the persistent components in the on-disk component-list format. */
 fun JsonArrayBuilder.addComponents(components: Collection<Component>) {
@@ -56,5 +59,11 @@ inline fun <reified C : Component> loadSavedComponents(json: JsonObject, replace
 
 /** Drops the defaults that the loaded file did not carry: the machine changed after it was created. */
 fun <C : Component> dropUnsaved(components: MutableMap<KClass<*>, C>, savedTypes: Set<String>) {
-    components.entries.removeAll { (_, comp) -> comp.persistent && comp::class.simpleName !in savedTypes }
+    val dropped = components.values.filter { it.persistent && it::class.simpleName !in savedTypes }
+        .mapNotNull { it::class.simpleName }
+    if (dropped.isNotEmpty()) {
+        codecLog.info("Load dropped components the saved data does not carry: $dropped")
+    }
+    val droppedTypes = dropped.toSet()
+    components.entries.removeAll { (_, comp) -> comp.persistent && comp::class.simpleName in droppedTypes }
 }

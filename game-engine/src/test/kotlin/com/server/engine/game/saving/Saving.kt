@@ -27,7 +27,17 @@ import com.server.engine.utilities.get
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.add
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -128,6 +138,48 @@ class Saving {
             "the root password is unchanged")
         assertEquals(usageBefore, reloadedHdd.driveUsage, "disk usage is unchanged")
         assertEquals(freeBefore, freeSpace(reloaded), "free space is unchanged")
+
+        // A process the table cannot restore (here: an out-of-range pid) must not leave its
+        // software claiming to run forever: the link is reset so a later install is allowed again.
+        val damaged = dropProcessWithPid(Json.parseToJsonElement(saved).jsonObject, pid)
+        val orphaned = VirtualMachine.create(vm.id)
+        orphaned.loadComponents(damaged)
+        assertNull(orphaned.component<VirtualProcessComponent>().activeProcesses[pid],
+            "the process with the broken pid is not in the table")
+        val orphanCracker = orphaned.component<HardDriveComponent>()
+            .getSoftwareByNameAndVersion("Cracker.crc", 3.0).single()
+        assertEquals(-1, orphanCracker.component<ProcessOwnerComponent>().pid,
+            "a link to a dropped process is reset")
+        assertFalse(orphanCracker.isRunning(), "software whose process did not come back is not running")
+    }
+
+    /** Same saved state with [pid] changed to 0, which the process table refuses to restore. */
+    private fun dropProcessWithPid(root: JsonObject, pid: Int): JsonObject {
+        fun rebuild(obj: JsonObject, key: String, value: JsonElement) = buildJsonObject {
+            obj.forEach { (k, v) -> if (k != key) put(k, v) }
+            put(key, value)
+        }
+        val components = (root["components"]!!.jsonArray).map outer@{ el ->
+            val obj = el.jsonObject
+            if (obj["compType"]?.jsonPrimitive?.contentOrNull != "VirtualProcessComponent") return@outer el
+            val attributes = obj["attributes"]!!.jsonObject
+            val processes = buildJsonArray {
+                attributes["processes"]!!.jsonArray.forEach { p ->
+                    val process = p.jsonObject
+                    if (process["pid"]?.jsonPrimitive?.intOrNull != pid) {
+                        add(p)
+                    } else {
+                        add(buildJsonObject {
+                            process.forEach { (k, v) -> if (k != "pid") put(k, v) }
+                            put("pid", 0)
+                        })
+                    }
+                }
+            }
+            val newAttributes = rebuild(attributes, "processes", processes)
+            rebuild(obj, "attributes", newAttributes)
+        }
+        return rebuild(root, "components", buildJsonArray { for (c in components) add(c) })
     }
 
 }

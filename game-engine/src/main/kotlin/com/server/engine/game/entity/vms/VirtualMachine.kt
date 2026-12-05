@@ -17,6 +17,9 @@ import com.server.engine.game.entity.vms.components.motherboard.MotherboardCompo
 import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
 import com.server.engine.game.entity.vms.events.SystemOutput
 import com.server.engine.game.entity.vms.processes.VirtualProcessComponent
+import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.component
+import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.has
+import com.server.engine.game.entity.vms.software.component.ProcessOwnerComponent
 import com.server.engine.game.world.GameWorld
 import com.server.engine.utilities.inject
 import com.xenomachina.argparser.SystemExitException
@@ -153,6 +156,25 @@ class VirtualMachine private constructor(id: UUID = UUID.randomUUID()) : Compone
         json["name"]?.jsonPrimitive?.content?.let { name = it }
         val savedTypes = loadSavedComponents<VMComponent>(json) { putComponent(it) }
         dropUnsaved(_components, savedTypes)
+        reconcileProcessOwners()
+    }
+
+    /**
+     * A process the table could not restore (pid out of range or duplicated) left its software's
+     * ProcessOwner pointing at nothing, which would report it running forever and make a later
+     * install refuse it. After the table is loaded, every link with no process behind it is broken.
+     */
+    private fun reconcileProcessOwners() {
+        if (!has<HardDriveComponent>() || !has<VirtualProcessComponent>()) return
+        val livePids = component<VirtualProcessComponent>().activeProcesses.keys
+        for (software in component<HardDriveComponent>().softwares.values) {
+            if (!software.has<ProcessOwnerComponent>()) continue
+            val owner = software.component<ProcessOwnerComponent>()
+            if (owner.pid != -1 && owner.pid !in livePids) {
+                loadLog.warning("Dropping the process link of ${software.fullName} (pid ${owner.pid}): no restored process.")
+                owner.pid = -1
+            }
+        }
     }
 
     override suspend fun onTick() {
@@ -164,6 +186,7 @@ class VirtualMachine private constructor(id: UUID = UUID.randomUUID()) : Compone
         private const val MAX_COMMAND_NAME = 32
         private const val USAGE_COLUMNS = 80
         private val commandLog = Logger.getLogger(VirtualMachine::class.java.name)
+        private val loadLog = Logger.getLogger("${VirtualMachine::class.java.name}.load")
 
         inline fun <reified C : VMComponent> VirtualMachine.with(comp: C) = apply {
             addComponent(comp)
