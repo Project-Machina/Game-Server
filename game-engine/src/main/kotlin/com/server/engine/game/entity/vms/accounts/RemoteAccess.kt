@@ -30,8 +30,7 @@ suspend fun requireRemotePerm(target: VirtualMachine, source: VirtualMachine, pe
     return false
 }
 
-/** @return true if [source] is still connected to [target]; otherwise [source] is told the connection is gone. */
-suspend fun requireConnection(target: VirtualMachine, source: VirtualMachine, action: String): Boolean {
+/** @return true if [source] is still connected to [target]; otherwise [source] is told the connection is gone. */suspend fun requireConnection(target: VirtualMachine, source: VirtualMachine, action: String): Boolean {
     if (target === source || source.component<ConnectionComponent>().isConnectedTo(target.address)) return true
     source.alert("Connection lost... please reestablish", action)
     return false
@@ -40,6 +39,23 @@ suspend fun requireConnection(target: VirtualMachine, source: VirtualMachine, ac
 /** The check a finishing process makes: [source] must still be connected to [target] and still hold [perm]. */
 suspend fun requireRemoteAccess(target: VirtualMachine, source: VirtualMachine, perm: RemotePerm, action: String): Boolean {
     return requireConnection(target, source, action) && requireRemotePerm(target, source, perm, action)
+}
+
+/**
+ * True if the account [viewer] holds on [vm] may receive its software list: browsing files is what
+ * the ftp permission is for, and ssh/root may do anything a logged-in account can. A guest, which
+ * holds neither, gets nothing.
+ */
+fun VirtualMachine.allowsSoftwareListing(viewer: VirtualMachine): Boolean =
+    activeAccountOnThisFor(viewer)?.let { it.isRoot() || it.isSSH() || it.isFTP() } ?: false
+
+/** True if the account [viewer] holds on [vm] may receive its log list: reading logs needs ssh or root. */
+fun VirtualMachine.allowsLogListing(viewer: VirtualMachine): Boolean =
+    activeAccountOnThisFor(viewer)?.let { it.isRoot() || it.isSSH() } ?: false
+
+private fun VirtualMachine.activeAccountOnThisFor(viewer: VirtualMachine): SystemAccount? {
+    if (!has<SystemAccountComponent>()) return null
+    return component<SystemAccountComponent>().getActiveAccountFor(viewer.address)
 }
 
 /** Logs [sourceVm] out of every other machine it is logged in to. Call on the game thread. */

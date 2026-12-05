@@ -14,9 +14,11 @@ class SystemAccountUpdateMessage(val account: SystemAccount? = null) {
             if (message.account != null) {
                 message.account.let {
                     buf.writeSimpleString(it.username)
-                    buf.writeByte(it.permissions.size)
-                    it.permissions.forEach {  p ->
-                        buf.writeSimpleString(p.key)
+                    // Same fields, fewer entries: a revoked permission is not sent at all.
+                    val granted = it.permissions.filterValues { granted -> granted }.keys
+                    buf.writeByte(granted.size)
+                    granted.forEach { name ->
+                        buf.writeSimpleString(name)
                     }
                 }
             }

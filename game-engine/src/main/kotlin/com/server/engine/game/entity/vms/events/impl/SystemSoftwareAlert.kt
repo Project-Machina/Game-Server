@@ -4,6 +4,7 @@ import com.server.engine.game.entity.character.components.VirtualMachineLinkComp
 import com.server.engine.game.entity.character.player.Player
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
+import com.server.engine.game.entity.vms.accounts.allowsSoftwareListing
 import com.server.engine.game.entity.vms.canSee
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
 import com.server.engine.game.entity.vms.events.SystemOutput
@@ -18,6 +19,8 @@ class SystemSoftwareAlert(
 
     override suspend fun handleEventForPlayer(player: Player, isRemote: Boolean) {
         val viewer = if(isRemote) player.component<VirtualMachineLinkComponent>().linkVM else vm
+        // A remote list goes only to an account on this machine that may browse software there.
+        if (isRemote && !vm.allowsSoftwareListing(viewer)) return
         val softs = source.softwares.values.filter { viewer.canSee(it) }
         player.session.sendMessage(VirtualSoftwareUpdateMessage(softs, isRemote))
     }
