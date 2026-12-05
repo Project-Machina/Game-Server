@@ -2,69 +2,132 @@ package com.server.engine.game.saving
 
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
-import com.server.engine.game.entity.vms.VirtualMachine.Companion.has
-import com.server.engine.game.entity.vms.VirtualMachine.Companion.with
+import com.server.engine.game.entity.vms.accounts.SystemAccountComponent
+import com.server.engine.game.entity.vms.accounts.SystemAccountComponent.Companion.setAccount
+import com.server.engine.game.entity.vms.addSoftware
 import com.server.engine.game.entity.vms.components.hdd.HardDriveComponent
-import com.server.engine.game.entity.vms.components.power.PowerStorageComponent
+import com.server.engine.game.entity.vms.components.hdd.StorageRackComponent
+import com.server.engine.game.entity.vms.components.motherboard.MotherboardComponent
+import com.server.engine.game.entity.vms.components.vevents.SystemLog
+import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
+import com.server.engine.game.entity.vms.directInstall
+import com.server.engine.game.entity.vms.processes.VirtualProcess
+import com.server.engine.game.entity.vms.processes.VirtualProcessComponent
 import com.server.engine.game.entity.vms.software.SoftwareBuilder.Companion.software
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.component
-import com.server.engine.game.entity.vms.software.component.TextComponent
+import com.server.engine.game.entity.vms.software.component.ProcessOwnerComponent
+import com.server.engine.game.entity.vms.software.component.VersionedComponent
+import com.server.engine.game.entity.vms.software.isRunning
+import com.server.engine.game.etcModule
+import com.server.engine.game.processCompsModule
 import com.server.engine.game.softCompsModule
 import com.server.engine.game.vmCompsModule
+import com.server.engine.game.world.GameWorld
+import com.server.engine.utilities.get
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 
+/**
+ * The acceptance round trip, through the paths the server itself uses: `VirtualMachine.create()`
+ * (init defaults included, so a load that fails to replace them fails here) and a re-load in the
+ * same create-then-load order the world loader uses. Written against the plain save/load API so it
+ * can be run against an older revision and show exactly what was broken.
+ */
 class Saving {
 
-    @Test
-    fun `save via json`() {
+    @BeforeEach
+    fun setUp() {
+        startKoin { modules(etcModule, vmCompsModule, softCompsModule, processCompsModule) }
+    }
 
-        startKoin {
-            modules(vmCompsModule, softCompsModule)
-        }
-
-        val format = Json { prettyPrint = true }
-
-        val vm = VirtualMachine.unsafeCreate()
-        val hdd = HardDriveComponent()
-
-        vm.with(hdd)
-
-        val soft = software("Notes", "txt") {
-            +TextComponent
-        }
-
-        val text = soft.component<TextComponent>()
-
-        text.text = "Hello, World"
-
-        hdd.addSoftware(soft)
-
-
-        val json = vm.saveComponents()
-
-        println(format.encodeToString(vm.saveComponents()))
-
-        val newVM = com.server.engine.game.entity.vms.VirtualMachine.unsafeCreate()
-
-        newVM.loadComponents(json)
-
-        assert(newVM.has<HardDriveComponent>()) { "Failed to load components" }
-
-        val newHDD = newVM.component<HardDriveComponent>()
-
-        newHDD.softwares.values.forEach {
-            println(it.id())
-        }
-
-        val textFile = newHDD.getSoftwaresByName("Notes.txt").single()
-
-        assert(textFile.component<TextComponent>().text == "Hello, World") { "Failed to find software by name." }
-
+    @AfterEach
+    fun tearDown() {
         stopKoin()
+    }
+
+    private fun freeSpace(vm: VirtualMachine): Long =
+        vm.component<StorageRackComponent>().maxCapacity - vm.component<HardDriveComponent>().driveUsage
+
+    @Test
+    fun `running software, progress, hidden log, free space and name survive a save and load`() = runBlocking {
+        val name = "DrJavatar's VM"
+        val vm = VirtualMachine.create()
+        // Process finishers resolve their target through the world, as on the server.
+        get<GameWorld>().virtualMachines[vm.id] = vm
+        vm.name = name
+        vm.component<MotherboardComponent>().set("mb", 4, 1024, 10)
+
+        val cracker = software("Cracker", "crc") {
+            VersionedComponent init { version = 3.0 }
+        }
+        vm.addSoftware(cracker)
+        // Start the software as the server does for a fresh machine: install it and tick once.
+        vm.directInstall(cracker)
+        vm.component<VirtualProcessComponent>().onTick(vm)
+        assertTrue(cracker.isRunning(), "the cracker must run before the save")
+        val pid = cracker.component<ProcessOwnerComponent>().pid
+
+        // A timed process stuck at 500 of its 3000 ms, paused so no tick can advance it away.
+        val pcm = vm.component<VirtualProcessComponent>()
+        val progress = VirtualProcess("Paying Rent")
+        val progressPid = pcm.addProcess(progress)!!
+        progress.preferredRunningTime = 3000L
+        progress.elapsedTime = 500L
+        progress.isPaused = true
+
+        // A log hidden by a hider the reloaded VM does not run, so it must come back hidden.
+        val logs = vm.component<SystemLogsComponent>()
+        val hidden = SystemLog("localhost", "secret work")
+        logs.addLog(hidden)
+        logs.hideLog(hidden.logId, 2.0)
+        val hiddenId = hidden.logId
+
+        val accman = vm.component<SystemAccountComponent>()
+        accman.setAccount("root", "s3cret-password")
+        val rootPassword = accman.accounts["root"]!!.password
+        val usageBefore = vm.component<HardDriveComponent>().driveUsage
+        val freeBefore = freeSpace(vm)
+        assertTrue(freeBefore < 10000L, "the installed software must have reduced the free space")
+
+        val saved = Json.encodeToString(vm.saveComponents())
+
+        // Reload exactly the way GameWorld does: create() with the saved uuid, then load over the defaults.
+        val reloaded = VirtualMachine.create(vm.id)
+        reloaded.loadComponents(Json.parseToJsonElement(saved).jsonObject)
+
+        assertEquals(vm.id, reloaded.id, "the VM keeps its uuid")
+        assertEquals(name, reloaded.name, "the VM keeps its name")
+
+        val reloadedHdd = reloaded.component<HardDriveComponent>()
+        val reloadedCracker = reloadedHdd.getSoftwareByNameAndVersion("Cracker.crc", 3.0).singleOrNull()
+        assertNotNull(reloadedCracker, "the installed software loads")
+        assertTrue(reloadedCracker!!.isRunning(), "the software is still marked running")
+        assertEquals(pid, reloadedCracker.component<ProcessOwnerComponent>().pid, "same pid after restart")
+
+        val reloadedPcm = reloaded.component<VirtualProcessComponent>()
+        assertNotNull(reloadedPcm.activeProcesses[pid], "the software's process is back at its pid")
+        val restoredProgress = reloadedPcm.activeProcesses[progressPid]
+        assertNotNull(restoredProgress, "the mid-progress process is back at its pid")
+        assertEquals(500L, restoredProgress!!.elapsedTime, "progress is restored")
+        assertEquals(3000L, restoredProgress.preferredRunningTime, "preferred running time is restored")
+        assertTrue(restoredProgress.isPaused, "paused stays paused, so the progress still means something")
+
+        val reloadedHidden = reloaded.component<SystemLogsComponent>().systemLogs[hiddenId]
+        assertNotNull(reloadedHidden, "the log loads back into its slot")
+        assertEquals(2.0, reloadedHidden!!.hiddenVersion, "the hidden log is still hidden")
+
+        assertEquals(rootPassword, reloaded.component<SystemAccountComponent>().accounts["root"]!!.password,
+            "the root password is unchanged")
+        assertEquals(usageBefore, reloadedHdd.driveUsage, "disk usage is unchanged")
+        assertEquals(freeBefore, freeSpace(reloaded), "free space is unchanged")
     }
 
 }
