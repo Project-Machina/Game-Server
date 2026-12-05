@@ -4,6 +4,9 @@ import kotlinx.serialization.json.JsonObject
 
 interface Component {
 
+    /** Runtime-only state (connections, command tables) is never saved; anything persisted must have a registered factory. */
+    val persistent: Boolean get() = true
+
     fun save() : JsonObject {
         return BLANK_JSON_OBJECT
     }

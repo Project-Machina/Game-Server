@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 class ConnectionComponent(val source: VirtualMachine) : VMComponent {
 
+    override val persistent: Boolean = false
+
     private val world: GameWorld by inject()
 
     val remoteAddress = MutableStateFlow("localhost")

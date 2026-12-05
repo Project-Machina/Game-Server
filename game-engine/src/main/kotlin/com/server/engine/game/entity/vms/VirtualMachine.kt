@@ -1,8 +1,10 @@
 package com.server.engine.game.entity.vms
 
 import com.server.engine.dispatchers.GameDispatcher
-import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.components.ComponentManager
+import com.server.engine.game.components.addComponents
+import com.server.engine.game.components.dropUnsaved
+import com.server.engine.game.components.loadSavedComponents
 import com.server.engine.game.entity.TickingEntity
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.remove
 import com.server.engine.game.entity.vms.accounts.SystemAccountComponent
@@ -16,7 +18,6 @@ import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
 import com.server.engine.game.entity.vms.events.SystemOutput
 import com.server.engine.game.entity.vms.processes.VirtualProcessComponent
 import com.server.engine.game.world.GameWorld
-import com.server.engine.utilities.get
 import com.server.engine.utilities.inject
 import com.xenomachina.argparser.SystemExitException
 import kotlinx.coroutines.CancellationException
@@ -25,7 +26,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.serialization.json.*
-import org.koin.core.qualifier.named
 import java.io.StringWriter
 import java.util.*
 import java.util.logging.Level
@@ -143,32 +143,16 @@ class VirtualMachine private constructor(id: UUID = UUID.randomUUID()) : Compone
     override fun saveComponents(): JsonObject {
         return buildJsonObject {
             put("uuid", id.toString())
-            putJsonArray("components") {
-                components.values.forEach {
-                    add(buildJsonObject {
-                        put("compType", it::class.simpleName)
-                        put("attributes", it.save())
-                    })
-                }
-            }
+            put("name", name)
+            putJsonArray("components") { addComponents(components.values) }
         }
     }
 
     override fun loadComponents(json: JsonObject) {
         id = UUID.fromString(json["uuid"]!!.jsonPrimitive.content)
-        if (json.containsKey("components")) {
-            val comps = json["components"]?.jsonArray ?: JsonArray(emptyList())
-            for (comp in comps) {
-                val obj = comp.jsonObject
-                if (obj.containsKey("compType") && obj.containsKey("attributes")) {
-                    val type = obj["compType"]!!.jsonPrimitive.content
-                    val compFactory: ComponentFactory<out VMComponent> = get(named(type))
-                    val c = compFactory.create()
-                    c.load(obj["attributes"]!!.jsonObject)
-                    with(c)
-                }
-            }
-        }
+        json["name"]?.jsonPrimitive?.content?.let { name = it }
+        val savedTypes = loadSavedComponents<VMComponent>(json) { putComponent(it) }
+        dropUnsaved(_components, savedTypes)
     }
 
     override suspend fun onTick() {

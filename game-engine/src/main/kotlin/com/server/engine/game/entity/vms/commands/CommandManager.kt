@@ -26,6 +26,8 @@ import com.xenomachina.argparser.ArgParser
 
 class CommandManager : VMComponent {
 
+    override val persistent: Boolean = false
+
     val commands = mutableMapOf<String, (Array<String>, ArgParser, VirtualMachine, VirtualMachine) -> VmCommand>(
         "connect" to { a, p, s, _ -> Connect(a, p, s) },
         "fproc" to { a, p, s, _ -> CompleteProcess(a, p, s) },

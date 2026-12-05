@@ -21,8 +21,8 @@ class HashCodeAsIDTest {
         }
         cracker1.component<VersionedComponent>().version = 45.4
 
-        val crackerHash = UUID.nameUUIDFromBytes(cracker.id().toByteArray())
-        val cracker1Hash = UUID.nameUUIDFromBytes(cracker1.id().toByteArray())
+        val crackerHash = UUID.nameUUIDFromBytes(cracker.contentId().toByteArray())
+        val cracker1Hash = UUID.nameUUIDFromBytes(cracker1.contentId().toByteArray())
 
         println(crackerHash)
         println(cracker1Hash)

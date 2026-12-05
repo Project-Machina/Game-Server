@@ -1,14 +1,10 @@
 package com.server.engine.game.components.managers
 
 import com.server.engine.game.components.Component
-import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.components.ComponentManager
-import com.server.engine.game.entity.vms.VMComponent
-import com.server.engine.game.entity.vms.VirtualMachine.Companion.with
-import com.server.engine.utilities.get
+import com.server.engine.game.components.addComponents
+import com.server.engine.game.components.loadSavedComponents
 import kotlinx.serialization.json.*
-import org.koin.core.qualifier.named
-import java.util.*
 import kotlin.reflect.KClass
 
 open class SimpleComponentManager : ComponentManager<Component> {
@@ -45,31 +41,12 @@ open class SimpleComponentManager : ComponentManager<Component> {
 
     override fun saveComponents(): JsonObject {
         return buildJsonObject {
-            putJsonArray("components") {
-                components.values.forEach {
-                    add(buildJsonObject {
-                        put("compType", it::class.simpleName)
-                        put("attributes", it.save())
-                    })
-                }
-            }
+            putJsonArray("components") { addComponents(components.values) }
         }
     }
 
     override fun loadComponents(json: JsonObject) {
-        if (json.containsKey("components")) {
-            val comps = json["components"]?.jsonArray ?: JsonArray(emptyList())
-            for (comp in comps) {
-                val obj = comp.jsonObject
-                if (obj.containsKey("compType") && obj.containsKey("attributes")) {
-                    val type = obj["compType"]!!.jsonPrimitive.content
-                    val compFactory: ComponentFactory<out Component> = get(named(type))
-                    val c = compFactory.create()
-                    c.load(obj["attributes"]!!.jsonObject)
-                    with(c)
-                }
-            }
-        }
+        loadSavedComponents<Component>(json) { putComponent(it) }
     }
 
     companion object {

@@ -1,13 +1,12 @@
 package com.server.engine.game.entity.vms.software
 
-import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.components.ComponentManager
+import com.server.engine.game.components.addComponents
+import com.server.engine.game.components.loadSavedComponents
 import com.server.engine.game.entity.vms.software.VirtualSoftware.Companion.has
 import com.server.engine.game.entity.vms.software.component.ProcessOwnerComponent
 import com.server.engine.game.entity.vms.software.component.VersionedComponent
-import com.server.engine.utilities.get
 import kotlinx.serialization.json.*
-import org.koin.core.qualifier.named
 import java.util.*
 import kotlin.reflect.KClass
 
@@ -21,11 +20,16 @@ class VirtualSoftware(name: String, extension: String) : ComponentManager<Softwa
     var extension: String = extension
         private set
 
+    /** Stable identity for the life of this copy on disk; only a load of an id'd save replaces it. */
+    var id: String = UUID.randomUUID().toString()
+        private set
+
     val fullName: String get() = "$name.$extension"
 
     val size: Long get() = components.values.sumOf { it.size }
 
-    fun id(): String {
+    /** Content fingerprint: two copies of the same file share it even though their ids differ. */
+    fun contentId(): String {
         val builder = StringBuilder()
         builder
             .append(name)
@@ -48,40 +52,27 @@ class VirtualSoftware(name: String, extension: String) : ComponentManager<Softwa
 
     override fun saveComponents(): JsonObject {
         return buildJsonObject {
+            put("id", id)
             put("name", name)
             put("extension", extension)
-            putJsonArray("components") {
-                _components.values.forEach {
-                    add(buildJsonObject {
-                        put("compType", it::class.simpleName)
-                        put("attributes", it.save())
-                    })
-                }
-            }
+            putJsonArray("components") { addComponents(_components.values) }
         }
     }
 
     override fun loadComponents(json: JsonObject) {
+        // Old saves have no id; they get a fresh UUID once and keep it from then on.
+        if (json.containsKey("id")) {
+            runCatching { UUID.fromString(json["id"]!!.jsonPrimitive.content) }
+                .onSuccess { id = it.toString() }
+        }
         if (json.containsKey("name")) {
             name = json["name"]?.jsonPrimitive?.content ?: ""
         }
         if (json.containsKey("extension")) {
             extension = json["extension"]?.jsonPrimitive?.content ?: ""
         }
-        if (json.containsKey("components") && name.isNotBlank() && name.isNotEmpty() && extension.isNotEmpty() && extension.isNotBlank()) {
-            val comps = json["components"]?.jsonArray ?: JsonArray(emptyList())
-            for (comp in comps) {
-                val obj = comp.jsonObject
-                if (obj.containsKey("compType") && obj.containsKey("attributes")) {
-                    val compType = obj["compType"]?.jsonPrimitive?.content ?: ""
-                    if (compType.isNotBlank() && compType.isNotEmpty()) {
-                        val factory: ComponentFactory<out SoftwareComponent> = get(named(compType))
-                        val component = factory.create()
-                        component.load(obj["attributes"]!!.jsonObject)
-                        with(component)
-                    }
-                }
-            }
+        if (name.isNotBlank() && extension.isNotBlank()) {
+            loadSavedComponents<SoftwareComponent>(json) { putComponent(it) }
         }
     }
 

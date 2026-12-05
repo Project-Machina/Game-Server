@@ -1,13 +1,14 @@
 package com.server.engine.game.entity.vms.processes
 
-import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.components.ComponentManager
+import com.server.engine.game.components.addComponents
+import com.server.engine.game.components.loadSavedComponents
 import com.server.engine.game.entity.vms.processes.components.OnFinishProcessComponent
 import com.server.engine.utilities.boolean
-import com.server.engine.utilities.get
+import com.server.engine.utilities.int
+import com.server.engine.utilities.long
 import com.server.engine.utilities.string
 import kotlinx.serialization.json.*
-import org.koin.core.qualifier.named
 import kotlin.reflect.KClass
 
 class VirtualProcess(
@@ -74,14 +75,11 @@ class VirtualProcess(
             put("paused", isPaused)
             put("isIndeterminate", isIndeterminate)
             put("useNetwork", usesNetwork)
-            putJsonArray("components") {
-                _components.values.forEach {
-                    add(buildJsonObject {
-                        put("compType", it::class.simpleName)
-                        put("attributes", it.save())
-                    })
-                }
-            }
+            put("pid", pid)
+            put("elapsedTime", elapsedTime)
+            put("preferredRunningTime", preferredRunningTime)
+            put("shouldComplete", shouldComplete)
+            putJsonArray("components") { addComponents(_components.values) }
         }
     }
 
@@ -101,21 +99,23 @@ class VirtualProcess(
         if(json.containsKey("useNetwork")) {
             usesNetwork = json.boolean("useNetwork")
         }
-        if (json.containsKey("components")) {
-            val comps = json["components"]?.jsonArray ?: JsonArray(emptyList())
-            for (comp in comps) {
-                val obj = comp.jsonObject
-                if (obj.containsKey("compType") && obj.containsKey("attributes")) {
-                    val type = obj["compType"]!!.jsonPrimitive.content
-                    val compFactory: ComponentFactory<out ProcessComponent> = get(named(type))
-                    val c = compFactory.create()
-                    c.load(obj["attributes"]!!.jsonObject)
-                    if(c is OnFinishProcessComponent) {
-                        singleton<OnFinishProcessComponent>(c)
-                    } else {
-                        with(c)
-                    }
-                }
+        if(json.containsKey("pid")) {
+            pid = json.int("pid")
+        }
+        if(json.containsKey("elapsedTime")) {
+            elapsedTime = json.long("elapsedTime")
+        }
+        if(json.containsKey("preferredRunningTime")) {
+            preferredRunningTime = json.long("preferredRunningTime")
+        }
+        if(json.containsKey("shouldComplete")) {
+            shouldComplete = json.boolean("shouldComplete")
+        }
+        loadSavedComponents<ProcessComponent>(json) { c ->
+            if (c is OnFinishProcessComponent) {
+                addSingletonComponent(OnFinishProcessComponent::class, c)
+            } else {
+                putComponent(c)
             }
         }
     }
