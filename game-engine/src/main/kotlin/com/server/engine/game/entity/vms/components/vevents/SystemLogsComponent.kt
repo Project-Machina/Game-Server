@@ -1,5 +1,6 @@
 package com.server.engine.game.entity.vms.components.vevents
 
+import com.server.engine.game.components.ComponentFactory
 import com.server.engine.game.entity.vms.VMComponent
 import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
@@ -39,6 +40,23 @@ class SystemLogsComponent : VMComponent {
     fun remove(id: Int) {
         systemLogs.remove(id)
         isDirty = true
+    }
+
+    fun findByUuid(uuid: String): SystemLog? {
+        return systemLogs.values.firstOrNull { it.uuid == uuid }
+    }
+
+    /** Removes the log at [id] only while [visible] still accepts it: invisible logs are not there. */
+    fun removeIf(id: Int, visible: (SystemLog) -> Boolean) {
+        val log = systemLogs[id]
+        if (log != null && visible(log)) remove(id)
+    }
+
+    /** Drops every log [visible] accepts; what the actor cannot see is left alone. */
+    fun removeVisible(visible: (SystemLog) -> Boolean) {
+        val doomed = systemLogs.values.filter(visible).map { it.logId }
+        doomed.forEach { systemLogs.remove(it) }
+        if (doomed.isNotEmpty()) isDirty = true
     }
 
     fun hideLog(logId: Int, version: Double) {
@@ -105,7 +123,11 @@ class SystemLogsComponent : VMComponent {
         }
     }
 
-    private companion object {
+    companion object : ComponentFactory<SystemLogsComponent> {
         const val MAX_LOGS = 255
+
+        override fun create(): SystemLogsComponent {
+            return SystemLogsComponent()
+        }
     }
 }

@@ -60,7 +60,8 @@ class HideLog(
         pc.singleton<OnFinishProcessComponent>(HideLogComponent(
             threadCost,
             hiderSoft = hiderSoft,
-            logId = log.logId,
+            // The stable identity, so a slot reuse before this finishes cannot hide the wrong log.
+            logUuid = log.uuid,
             target = target
         ))
         return pc

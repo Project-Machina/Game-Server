@@ -6,6 +6,7 @@ import com.server.engine.utilities.int
 import com.server.engine.utilities.long
 import com.server.engine.utilities.string
 import java.time.Instant
+import java.util.*
 import kotlinx.serialization.json.*
 
 class SystemLog(
@@ -26,6 +27,10 @@ class SystemLog(
 
     var logId: Int = -1
 
+    /** Stable identity across id reuse: a pending hide names this, never the slot number. */
+    var uuid: String = UUID.randomUUID().toString()
+        private set
+
     /** Hiding again never makes a log easier to find. */
     fun hide(version: Double) {
         this.hiddenVersion = maxOf(hiddenVersion, version)
@@ -33,6 +38,7 @@ class SystemLog(
 
     override fun save(): JsonObject {
         return buildJsonObject {
+            put("uuid", uuid)
             put("logId", logId)
             put("source", source)
             put("message", message)
@@ -42,6 +48,10 @@ class SystemLog(
     }
 
     override fun load(json: JsonObject) {
+        // Old saves carry no uuid; the log keeps a fresh one from here on.
+        if(json.containsKey("uuid")) {
+            uuid = json.string("uuid")
+        }
         if(json.containsKey("logId")) {
             logId = json.int("logId")
         }
