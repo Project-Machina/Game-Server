@@ -4,14 +4,13 @@ import com.server.engine.game.entity.vms.VirtualMachine
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.component
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.remove
 import com.server.engine.game.entity.vms.VirtualMachine.Companion.with
-import com.server.engine.game.entity.vms.accounts.Permission
+import com.server.engine.game.entity.vms.addSoftware
+import com.server.engine.game.entity.vms.directInstall
+import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
 import com.server.engine.game.entity.vms.accounts.SystemAccountComponent
 import com.server.engine.game.entity.vms.accounts.SystemAccountComponent.Companion.setAccount
-import com.server.engine.game.entity.vms.addSoftware
 import com.server.engine.game.entity.vms.components.motherboard.MotherboardComponent
 import com.server.engine.game.entity.vms.components.pages.HomePageComponent
-import com.server.engine.game.entity.vms.components.vevents.SystemLogsComponent
-import com.server.engine.game.entity.vms.directInstall
 import com.server.engine.game.entity.vms.software.SoftwareBuilder.Companion.software
 import com.server.engine.game.entity.vms.software.component.VersionedComponent
 import com.server.engine.utilities.ServerPaths
@@ -19,14 +18,24 @@ import com.server.engine.utilities.get
 import com.server.engine.utilities.inject
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.add
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.util.*
+import java.util.logging.Level
+import java.util.logging.Logger
 import kotlin.io.path.exists
-import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.readText
+import com.server.engine.game.components.MissingComponentFactoryException
 
 class GameWorld {
 
@@ -40,10 +49,19 @@ class GameWorld {
     val domainToAddress = mutableMapOf<String, String>()
     val addressToDomain = mutableMapOf<String, String>()
 
+    private val worldFile: Path get() = dir.resolve(WORLD_FILE)
+
     val ip: InternetProtocolManager by inject()
 
+    /** Loads the saved world when there is one, otherwise seeds the test world. Game thread only. */
     fun start() {
-        loadWorld()
+        if (worldFile.exists()) {
+            loadWorld()
+        } else {
+            println("No world data in $dir; seeding the test world.")
+            loadTestWorld()
+            saveWorld()
+        }
     }
 
     fun getVirtualMachine(address: String = "") : VirtualMachine? {
@@ -73,40 +91,107 @@ class GameWorld {
         virtualMachines[vm.id] = vm
     }
 
-    fun saveVirtualMachine(address: String) {
-        val vm = publicVirtualMachines[address]
-        if(vm != null) {
-            val json = vm.saveComponents()
-            Files.createDirectories(dir)
-            Files.write(dir.resolve("$address.json"), format.encodeToString(json).toByteArray())
+    fun saveWorld() {
+        Files.createDirectories(dir)
+        virtualMachines.values.forEach { vm ->
+            runCatching { writeAtomic(dir.resolve("${vm.id}.json"), format.encodeToString(vm.saveComponents())) }
+                .onFailure { worldLog.log(Level.SEVERE, "Could not save VM '${vm.name}' (${vm.id})", it) }
         }
+        writeAtomic(worldFile, format.encodeToString(worldIndex()))
     }
 
-    fun loadVirtualMachine(address: String, reload: Boolean = false) {
-        val file = dir.resolve("$address.json")
-        if(file.exists()) {
-            val addr = file.nameWithoutExtension
-            val info = file.readText()
-            val element = Json.parseToJsonElement(info)
-            val elementObject = element.jsonObject
-            val uuidString = elementObject["uuid"]!!.jsonPrimitive.content
-            val virtualMachine = VirtualMachine.create(UUID.fromString(uuidString))
-            virtualMachine.loadComponents(elementObject)
-            virtualMachines[virtualMachine.id] = virtualMachine
-            if(reload) {
-                publicVirtualMachines[addr] = virtualMachine
-                vmToAddress[virtualMachine] = addr
-            } else {
-                publicVirtualMachines.putIfAbsent(addr, virtualMachine)
-                vmToAddress.putIfAbsent(virtualMachine, addr)
+    private fun worldIndex(): JsonObject {
+        return buildJsonObject {
+            putJsonArray("public") {
+                vmToAddress.forEach { (vm, addr) ->
+                    if (publicVirtualMachines[addr] === vm) {
+                        add(buildJsonObject {
+                            put("address", addr)
+                            put("uuid", vm.id.toString())
+                        })
+                    }
+                }
+            }
+            putJsonArray("domains") {
+                domainToAddress.forEach { (domain, address) ->
+                    add(buildJsonObject {
+                        put("domain", domain)
+                        put("address", address)
+                    })
+                }
             }
         }
     }
 
-    fun saveWorld() {
-        Files.createDirectories(dir)
-        publicVirtualMachines.forEach { (addr, vm) ->
-            Files.write(dir.resolve("$addr.json"), format.encodeToString(vm.saveComponents()).toByteArray())
+    /**
+     * Pass one registers every VM, so that a process target in one file can resolve against a VM
+     * stored in another. Pass two fills the components. One bad file is logged and skipped; the
+     * rest of the world still loads. A saved component with no registered factory is not a bad
+     * file: it means saving loses that component forever, so it fails the startup.
+     */
+    fun loadWorld() {
+        val files = dir.toFile().listFiles() ?: return
+        val loaded = mutableListOf<Pair<Path, JsonObject>>()
+        for (vm in files) {
+            if (vm.extension != "json" || vm.name == WORLD_FILE) continue
+            try {
+                val element = Json.parseToJsonElement(vm.toPath().readText()).jsonObject
+                val uuid = UUID.fromString(element["uuid"]!!.jsonPrimitive.content)
+                virtualMachines[uuid] = VirtualMachine.create(uuid)
+                loaded += vm.toPath() to element
+            } catch (e: Exception) {
+                worldLog.log(Level.SEVERE, "Skipping unreadable world file ${vm.name}", e)
+            }
+        }
+        for ((file, element) in loaded) {
+            val vm = virtualMachines[UUID.fromString(element["uuid"]!!.jsonPrimitive.content)]!!
+            try {
+                vm.loadComponents(element)
+            } catch (e: MissingComponentFactoryException) {
+                throw e
+            } catch (e: Exception) {
+                worldLog.log(Level.SEVERE, "Skipping VM in ${file.fileName}; it will be overwritten on the next save.", e)
+                virtualMachines.remove(vm.id)
+            }
+        }
+        restoreWorldIndex()
+    }
+
+    private fun restoreWorldIndex() {
+        if (!worldFile.exists()) return
+        val index = try {
+            Json.parseToJsonElement(worldFile.readText()).jsonObject
+        } catch (e: Exception) {
+            worldLog.log(Level.SEVERE, "Could not read $worldFile; no VM is reachable from the network.", e)
+            return
+        }
+        index["public"]?.jsonArray?.forEach { entry ->
+            val obj = entry.jsonObject
+            val vm = virtualMachines[UUID.fromString(obj["uuid"]!!.jsonPrimitive.content)]
+            if (vm == null) {
+                worldLog.warning("World index points at missing VM ${obj["uuid"]!!.jsonPrimitive.content}")
+            } else {
+                markPublic(vm, obj["address"]!!.jsonPrimitive.content)
+            }
+        }
+        index["domains"]?.jsonArray?.forEach { entry ->
+            val obj = entry.jsonObject
+            registerDomain(obj["domain"]!!.jsonPrimitive.content, obj["address"]!!.jsonPrimitive.content)
+        }
+    }
+
+    /** Writes through a temp file so a crash mid-write leaves the previous file intact. */
+    private fun writeAtomic(target: Path, content: String) {
+        val temp = Files.createTempFile(target.parent, target.fileName.toString(), ".tmp")
+        try {
+            Files.write(temp, content.toByteArray())
+            try {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temp)
         }
     }
 
@@ -178,41 +263,13 @@ class GameWorld {
         val address = ip.reserveAddress()
         markPublic(downloadCenter, address)
         registerDomain("freeshit.com", address)
-
-
-
-        /*val bankNpc = VirtualMachine.create()
-        val bankIP = "1.2.3.4"
-        val bankDomain = "Suite Bank.com"
-        bankNpc.with(HomePageComponent("default-bank"))
-        markPublic(bankNpc, bankIP)
-        registerDomain(bankDomain, bankIP)*/
-    }
-
-    fun loadWorld() {
-        val vms = dir.toFile().listFiles()
-        if(vms != null && vms.isNotEmpty()) {
-            for (vm in vms) {
-                if(vm.extension == "json") {
-                    val addr = vm.nameWithoutExtension
-                    val info = vm.readText()
-                    val element = Json.parseToJsonElement(info)
-                    val elementObject = element.jsonObject
-                    val uuidString = elementObject["uuid"]!!.jsonPrimitive.content
-                    val virtualMachine = VirtualMachine.create(UUID.fromString(uuidString))
-                    virtualMachine.loadComponents(elementObject)
-                    virtualMachines[virtualMachine.id] = virtualMachine
-                    publicVirtualMachines[addr] = virtualMachine
-                    vmToAddress[virtualMachine] = addr
-                }
-            }
-        } else {
-            println("No World data found in $dir.")
-        }
     }
 
     companion object {
-        private val world: GameWorld = get()
+        const val WORLD_FILE = "world.json"
+        private val worldLog = Logger.getLogger(GameWorld::class.java.name)
+        /** Resolved on every call, not once at class load: a Koin restart replaces the world. */
+        private val world: GameWorld get() = get()
 
         fun vmachine(uuid: UUID) : VirtualMachine? {
             return world.virtualMachines[uuid]
